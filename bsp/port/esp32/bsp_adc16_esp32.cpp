@@ -51,7 +51,11 @@ int32_t bsp_adc16_init(bsp_adc16_instance_t adc)
 
     adc_oneshot_unit_init_cfg_t init_config = {
         .unit_id = map->unit,
+#if defined(ADC_RTC_CLK_SRC_DEFAULT)
         .clk_src = ADC_RTC_CLK_SRC_DEFAULT,
+#else
+        .clk_src = ADC_DIGI_CLK_SRC_DEFAULT,
+#endif
         .ulp_mode = ADC_ULP_MODE_DISABLE,
     };
     if (adc_oneshot_new_unit(&init_config, &map->handle) != ESP_OK) {

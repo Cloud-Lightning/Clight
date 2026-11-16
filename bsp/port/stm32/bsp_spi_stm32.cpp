@@ -24,15 +24,36 @@ typedef struct {
     bsp_spi_event_t pending_event;
 } spi_map_t;
 
-static void spi_init_fn_main()
+/* Board-level binding switch, not chip-level: CMSIS defines SPI1/SPI3 for the
+ * whole die, but hspi1/hspi3 only exist if THIS project generated them.
+ * See bsp_tim_stm32.cpp for the full rationale. */
+#if defined(SPI1) && defined(BSP_STM32_ENABLE_SPI1_BINDING)
+static void spi_init_fn_spi1()
+{
+    MX_SPI1_Init();
+}
+#endif
+
+#if defined(SPI3) && defined(BSP_STM32_ENABLE_SPI3_BINDING)
+static void spi_init_fn_spi3()
+{
+    MX_SPI3_Init();
+}
+#endif
+
+#if defined(SPI2) && defined(BSP_STM32_ENABLE_SPI2_BINDING)
+static void spi_init_fn_spi2()
 {
     MX_SPI2_Init();
 }
+#endif
 
-static void spi_init_fn_aux()
+#if defined(SPI6) && defined(BSP_STM32_ENABLE_SPI6_BINDING)
+static void spi_init_fn_spi6()
 {
     MX_SPI6_Init();
 }
+#endif
 
 #define BSP_SPI_MAP_ITEM(name, base, irq, clk, has_pinmux, features) \
     { base, irq, (has_pinmux) != 0U, static_cast<std::uint32_t>(features), nullptr, nullptr, BSP_TRANSFER_MODE_AUTO, false, false, nullptr, nullptr, BSP_SPI_EVENT_TRANSFER },
@@ -96,6 +117,24 @@ static bool spi_dma_available(const spi_map_t &map, bool has_tx, bool has_rx)
     return has_tx || has_rx;
 }
 
+static bool spi_has_dma_feature(const spi_map_t &map)
+{
+    return spi_has_feature(map, BSP_SPI_FEATURE_DMA_TX) || spi_has_feature(map, BSP_SPI_FEATURE_DMA_RX);
+}
+
+static int32_t ensure_spi_dma_support(const spi_map_t &map, bool required)
+{
+    if (!spi_has_dma_feature(map)) {
+        return required ? BSP_ERROR_UNSUPPORTED : BSP_OK;
+    }
+
+    if (stm32_support_has_feature(Stm32SupportFeature::CubeMxDma)) {
+        return stm32_cubemx_dma_ensure_initialized() ? BSP_OK : BSP_ERROR;
+    }
+
+    return required ? (stm32_cubemx_dma_ensure_initialized() ? BSP_OK : BSP_ERROR_UNSUPPORTED) : BSP_OK;
+}
+
 static int32_t resolve_spi_async_mode(const spi_map_t &map, bool has_tx, bool has_rx, bsp_transfer_mode_t *out_mode)
 {
     switch (map.transfer_mode) {
@@ -128,6 +167,11 @@ static int32_t resolve_spi_async_mode(const spi_map_t &map, bool has_tx, bool ha
 
 static std::uint32_t spi_source_clock_hz(SPI_TypeDef *base)
 {
+#if defined(SPI1) && defined(RCC_PERIPHCLK_SPI1)
+    if (base == SPI1) {
+        return HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_SPI1);
+    }
+#endif
 #if defined(SPI2) && defined(RCC_PERIPHCLK_SPI2)
     if (base == SPI2) {
         return HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_SPI2);
@@ -175,10 +219,37 @@ static void attach_spi_bindings()
         return;
     }
 
-    s_spi_map[BSP_SPI_MAIN].handle = &hspi2;
-    s_spi_map[BSP_SPI_MAIN].init_fn = spi_init_fn_main;
-    s_spi_map[BSP_SPI_AUX].handle = &hspi6;
-    s_spi_map[BSP_SPI_AUX].init_fn = spi_init_fn_aux;
+    for (std::uint32_t index = 0; index < BSP_SPI_MAX; ++index) {
+        auto &map = s_spi_map[index];
+#if defined(SPI1) && defined(BSP_STM32_ENABLE_SPI1_BINDING)
+        if (map.base == SPI1) {
+            map.handle = &hspi1;
+            map.init_fn = spi_init_fn_spi1;
+            continue;
+        }
+#endif
+#if defined(SPI3) && defined(BSP_STM32_ENABLE_SPI3_BINDING)
+        if (map.base == SPI3) {
+            map.handle = &hspi3;
+            map.init_fn = spi_init_fn_spi3;
+            continue;
+        }
+#endif
+#if defined(SPI2) && defined(BSP_STM32_ENABLE_SPI2_BINDING)
+        if (map.base == SPI2) {
+            map.handle = &hspi2;
+            map.init_fn = spi_init_fn_spi2;
+            continue;
+        }
+#endif
+#if defined(SPI6) && defined(BSP_STM32_ENABLE_SPI6_BINDING)
+        if (map.base == SPI6) {
+            map.handle = &hspi6;
+            map.init_fn = spi_init_fn_spi6;
+            continue;
+        }
+#endif
+    }
     attached = true;
 }
 
@@ -197,7 +268,10 @@ static int32_t ensure_spi_initialized(bsp_spi_instance_t spi)
         return BSP_ERROR_PARAM;
     }
     if (!map.initialized) {
-        stm32_dma_ensure_initialized();
+        const auto dma_status = ensure_spi_dma_support(map, false);
+        if (dma_status != BSP_OK) {
+            return dma_status;
+        }
         map.init_fn();
         HAL_NVIC_SetPriority(map.irq, BSP_IRQ_PRIORITY_DEFAULT, 0U);
         HAL_NVIC_EnableIRQ(map.irq);
@@ -208,6 +282,30 @@ static int32_t ensure_spi_initialized(bsp_spi_instance_t spi)
 
 static int32_t transfer_with_dummy_rx(SPI_HandleTypeDef *handle, uint8_t *rx_data, uint32_t size)
 {
+    if (handle->Init.DataSize == SPI_DATASIZE_16BIT) {
+        std::uint16_t dummy_tx[16];
+        std::memset(dummy_tx, 0xFF, sizeof(dummy_tx));
+
+        uint32_t offset = 0U;
+        while (offset < size) {
+            auto chunk_bytes = static_cast<uint32_t>(((size - offset) > sizeof(dummy_tx)) ? sizeof(dummy_tx) : (size - offset));
+            chunk_bytes &= ~1UL;
+            if (chunk_bytes == 0U) {
+                return BSP_ERROR_PARAM;
+            }
+            const auto chunk_words = static_cast<uint16_t>(chunk_bytes / 2U);
+            if (HAL_SPI_TransmitReceive(handle,
+                                        reinterpret_cast<uint8_t *>(dummy_tx),
+                                        rx_data + offset,
+                                        chunk_words,
+                                        HAL_MAX_DELAY) != HAL_OK) {
+                return BSP_ERROR_TIMEOUT;
+            }
+            offset += chunk_bytes;
+        }
+        return BSP_OK;
+    }
+
     std::uint8_t dummy_tx[32];
     std::memset(dummy_tx, 0xFF, sizeof(dummy_tx));
 
@@ -220,6 +318,27 @@ static int32_t transfer_with_dummy_rx(SPI_HandleTypeDef *handle, uint8_t *rx_dat
         offset += chunk;
     }
 
+    return BSP_OK;
+}
+
+static int32_t spi_transfer_count(SPI_HandleTypeDef *handle, uint32_t size_bytes, uint16_t *count_units)
+{
+    if (count_units == nullptr) {
+        return BSP_ERROR_PARAM;
+    }
+
+    if (handle->Init.DataSize == SPI_DATASIZE_16BIT) {
+        if ((size_bytes == 0U) || ((size_bytes & 1U) != 0U)) {
+            return BSP_ERROR_PARAM;
+        }
+        *count_units = static_cast<uint16_t>(size_bytes / 2U);
+        return BSP_OK;
+    }
+
+    if (size_bytes == 0U) {
+        return BSP_ERROR_PARAM;
+    }
+    *count_units = static_cast<uint16_t>(size_bytes);
     return BSP_OK;
 }
 
@@ -239,6 +358,12 @@ int32_t bsp_spi_init(bsp_spi_instance_t spi,
     const auto init_mode_status = validate_spi_init_mode(map, transfer_mode);
     if (init_mode_status != BSP_OK) {
         return init_mode_status;
+    }
+    if (transfer_mode == BSP_TRANSFER_MODE_DMA) {
+        const auto dma_status = ensure_spi_dma_support(map, true);
+        if (dma_status != BSP_OK) {
+            return dma_status;
+        }
     }
     if ((bit_order == BSP_SPI_BIT_ORDER_MSB_FIRST) && !spi_has_feature(map, BSP_SPI_FEATURE_MSB_FIRST)) {
         return BSP_ERROR_UNSUPPORTED;
@@ -308,13 +433,18 @@ int32_t bsp_spi_transfer(bsp_spi_instance_t spi, const uint8_t *tx_data, uint8_t
     }
 
     auto *handle = map.handle;
+    uint16_t transfer_count = 0U;
+    const auto count_status = spi_transfer_count(handle, size, &transfer_count);
+    if (count_status != BSP_OK) {
+        return count_status;
+    }
     if (tx_data != nullptr && rx_data != nullptr) {
-        return (HAL_SPI_TransmitReceive(handle, const_cast<uint8_t *>(tx_data), rx_data, static_cast<uint16_t>(size), HAL_MAX_DELAY) == HAL_OK)
+        return (HAL_SPI_TransmitReceive(handle, const_cast<uint8_t *>(tx_data), rx_data, transfer_count, HAL_MAX_DELAY) == HAL_OK)
                    ? BSP_OK
                    : BSP_ERROR_TIMEOUT;
     }
     if (tx_data != nullptr) {
-        return (HAL_SPI_Transmit(handle, const_cast<uint8_t *>(tx_data), static_cast<uint16_t>(size), HAL_MAX_DELAY) == HAL_OK)
+        return (HAL_SPI_Transmit(handle, const_cast<uint8_t *>(tx_data), transfer_count, HAL_MAX_DELAY) == HAL_OK)
                    ? BSP_OK
                    : BSP_ERROR_TIMEOUT;
     }
@@ -350,22 +480,28 @@ int32_t bsp_spi_transfer_async(bsp_spi_instance_t spi, const uint8_t *tx_data, u
         return BSP_ERROR_BUSY;
     }
 
+    uint16_t transfer_count = 0U;
+    const auto count_status = spi_transfer_count(map.handle, size, &transfer_count);
+    if (count_status != BSP_OK) {
+        return count_status;
+    }
+
     HAL_StatusTypeDef status = HAL_ERROR;
     if ((tx_data != nullptr) && (rx_data != nullptr)) {
         map.pending_event = BSP_SPI_EVENT_TRANSFER;
         status = (async_mode == BSP_TRANSFER_MODE_DMA)
-                     ? HAL_SPI_TransmitReceive_DMA(map.handle, const_cast<uint8_t *>(tx_data), rx_data, static_cast<uint16_t>(size))
-                     : HAL_SPI_TransmitReceive_IT(map.handle, const_cast<uint8_t *>(tx_data), rx_data, static_cast<uint16_t>(size));
+                     ? HAL_SPI_TransmitReceive_DMA(map.handle, const_cast<uint8_t *>(tx_data), rx_data, transfer_count)
+                     : HAL_SPI_TransmitReceive_IT(map.handle, const_cast<uint8_t *>(tx_data), rx_data, transfer_count);
     } else if (tx_data != nullptr) {
         map.pending_event = BSP_SPI_EVENT_WRITE;
         status = (async_mode == BSP_TRANSFER_MODE_DMA)
-                     ? HAL_SPI_Transmit_DMA(map.handle, const_cast<uint8_t *>(tx_data), static_cast<uint16_t>(size))
-                     : HAL_SPI_Transmit_IT(map.handle, const_cast<uint8_t *>(tx_data), static_cast<uint16_t>(size));
+                     ? HAL_SPI_Transmit_DMA(map.handle, const_cast<uint8_t *>(tx_data), transfer_count)
+                     : HAL_SPI_Transmit_IT(map.handle, const_cast<uint8_t *>(tx_data), transfer_count);
     } else {
         map.pending_event = BSP_SPI_EVENT_READ;
         status = (async_mode == BSP_TRANSFER_MODE_DMA)
-                     ? HAL_SPI_Receive_DMA(map.handle, rx_data, static_cast<uint16_t>(size))
-                     : HAL_SPI_Receive_IT(map.handle, rx_data, static_cast<uint16_t>(size));
+                     ? HAL_SPI_Receive_DMA(map.handle, rx_data, transfer_count)
+                     : HAL_SPI_Receive_IT(map.handle, rx_data, transfer_count);
     }
 
     if (status != HAL_OK) {

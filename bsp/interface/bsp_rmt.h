@@ -21,6 +21,8 @@ typedef enum {
 } bsp_rmt_instance_t;
 
 int32_t bsp_rmt_init(bsp_rmt_instance_t instance);
+int32_t bsp_rmt_ws2812_write(bsp_rmt_instance_t instance, const uint8_t *grb_data, uint16_t len);
+int32_t bsp_rmt_wait_done(bsp_rmt_instance_t instance, uint32_t timeout_ms);
 
 #ifdef __cplusplus
 }

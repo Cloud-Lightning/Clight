@@ -395,6 +395,45 @@ int32_t bsp_uart_send(bsp_uart_instance_t uart, uint8_t *data, uint16_t len, uin
     return BSP_OK;
 }
 
+int32_t bsp_uart_receive(bsp_uart_instance_t uart, uint8_t *rx_buf, uint16_t max_len, uint32_t timeout, uint16_t *received)
+{
+    if ((uart >= BSP_UART_MAX) || (rx_buf == nullptr) || (max_len == 0U) || (received == nullptr)) {
+        return BSP_ERROR_PARAM;
+    }
+
+    uart_instance_map_t *map = &uart_map[uart];
+    if (!map->initialized) {
+        const auto status = bsp_uart_init(uart,
+                                          0U,
+                                          BSP_UART_PARITY_NONE,
+                                          BSP_UART_STOP_BITS_1,
+                                          BSP_UART_WORD_LENGTH_8,
+                                          BSP_TRANSFER_MODE_AUTO,
+                                          0U);
+        if (status != BSP_OK) {
+            return status;
+        }
+    }
+
+    *received = 0U;
+    const uint32_t budget = (timeout == 0U) ? 1U : (timeout * 1000U);
+    uint32_t waited = 0U;
+    while (*received < max_len) {
+        if (uart_check_status(map->base, uart_stat_data_ready)) {
+            uart_receive_byte(map->base, &rx_buf[*received]);
+            *received = static_cast<uint16_t>(*received + 1U);
+            waited = 0U;
+            continue;
+        }
+        if (waited >= budget) {
+            break;
+        }
+        ++waited;
+    }
+
+    return (*received > 0U) ? BSP_OK : BSP_ERROR_TIMEOUT;
+}
+
 int32_t bsp_uart_send_async(bsp_uart_instance_t uart, const uint8_t *data, uint16_t len)
 {
     if ((uart >= BSP_UART_MAX) || (data == nullptr) || (len == 0U)) {

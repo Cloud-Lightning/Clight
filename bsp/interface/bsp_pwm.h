@@ -54,13 +54,17 @@ typedef bsp_pwm_event_callback_t bsp_pwm_callback_t;
 int32_t bsp_pwm_init(bsp_pwm_instance_t instance, uint32_t freq_hz, bsp_pwm_align_t align_mode);
 int32_t bsp_pwm_get_frequency(bsp_pwm_instance_t instance, uint32_t *freq_hz);
 int32_t bsp_pwm_set_duty(bsp_pwm_instance_t instance, uint8_t channel, float duty_percent);
+int32_t bsp_pwm_set_duty3(bsp_pwm_instance_t instance, float duty0_percent, float duty1_percent, float duty2_percent);
 int32_t bsp_pwm_set_compare_ticks(bsp_pwm_instance_t instance, uint8_t compare_index, uint32_t compare_ticks);
 int32_t bsp_pwm_enable_output(bsp_pwm_instance_t instance, uint8_t channel, bsp_state_t state);
 int32_t bsp_pwm_enable_pair(bsp_pwm_instance_t instance, uint8_t channel, bsp_state_t state);
+int32_t bsp_pwm_enable_complementary_outputs(bsp_pwm_instance_t instance, bsp_state_t state);
 int32_t bsp_pwm_set_deadtime(bsp_pwm_instance_t instance, uint8_t channel, uint16_t deadtime_ticks);
 int32_t bsp_pwm_force_output(bsp_pwm_instance_t instance, uint8_t channel, bsp_level_t level);
+int32_t bsp_pwm_force_off(bsp_pwm_instance_t instance);
 int32_t bsp_pwm_start(bsp_pwm_instance_t instance);
 int32_t bsp_pwm_stop(bsp_pwm_instance_t instance);
+int32_t bsp_pwm_is_running(bsp_pwm_instance_t instance, bsp_state_t *state);
 int32_t bsp_pwm_register_event_callback(bsp_pwm_instance_t instance, bsp_pwm_event_callback_t callback, void *arg);
 
 static inline int32_t bsp_pwm_register_callback(bsp_pwm_instance_t instance, bsp_pwm_callback_t callback, void *arg)

@@ -1,13 +1,12 @@
-# HPM Platform Template
+# HPM platform notes
 
-The public repository does not include the generated `hpm5e31_lqfp` board package.
+HPM board packages and app CMake integration are project-owned now.
 
-To build on HPM:
+Use:
 
-1. Install and configure the HPM SDK locally.
-2. Use the HPM VSCode pin assignment and board tools to generate a board package.
-3. Put the generated files in `platforms/hpm/boards/<board_name>/`.
-4. Create or update the product CMake to select `<board_name>`.
-5. Keep `.hpmpc`, build output, SDK mirrors, and credentials out of Git.
+- `app/cmake/hpm_app.cmake`
+- `app/boards/<board>`
+- `app/src/main.cpp`
+- `app/src/AppMain.cpp`
 
-The `main` folder is only an empty entry template.
+Do not add executable entry files under `Clight/platforms/hpm`.

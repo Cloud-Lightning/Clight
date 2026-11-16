@@ -1,12 +1,15 @@
-# ESP32 Platform Template
+# ESP32 platform notes
 
-The ESP32 template is intentionally minimal.
+ESP-IDF projects should keep their application entry in the project root
+`main/` and business logic in the project root `app/`.
 
-To build a real ESP32 project:
+Add Clight as an ESP-IDF extra component with:
 
-1. Activate ESP-IDF locally.
-2. Run `idf.py set-target esp32s3` or the target required by your board.
-3. Add product components and services locally.
-4. Keep `sdkconfig`, `build/`, credentials, certificates, and local managed components out of the public framework repository.
+```cmake
+set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/Clight")
+```
 
-Wi-Fi, BLE, HTTP, and provisioning logic belong in modules or product services, not in the basic GPIO/SPI/UART API.
+Use project-owned `app/sdkconfig.defaults` for default ESP-IDF config.
+ESP32 services live under `Clight/services/esp32`.
+
+Do not add `app_main()` under `Clight/platforms/esp32`.

@@ -1,0 +1,125 @@
+{
+  "board": "g431_foc",
+  "modules": {
+    "adc": {
+      "generated": {
+        "append_methods": [
+          "Status routeInjectedStm32Trigger(std::uint32_t trigger, std::uint32_t edge = BSP_ADC16_STM32_INJECTED_EDGE_RISING) const\n    {\n        const AdcTriggerRoute route{.input = trigger, .output = edge, .invert = BSP_DISABLE, .type = BSP_ADC16_TRIGGER_OUTPUT_SAME_AS_INPUT};\n        return routePreemptionTrigger(route);\n    }",
+          "Status routeInjectedTimer1Cc4() const { return routeInjectedStm32Trigger(BSP_ADC16_STM32_INJECTED_TRIGGER_TIM1_CC4); }"
+        ]
+      },
+      "instances": {
+        "Aux": "BSP_ADC16_AUX",
+        "Phase": "BSP_ADC16_PHASE"
+      }
+    },
+    "can": {
+      "generated": {
+        "extra_helpers": [
+          "    static inline bsp_fdcan_frame_t toRaw(const CanFrame &frame)\n    {\n        bsp_fdcan_frame_t raw{};\n        raw.id = frame.id;\n        raw.dlc = frame.dlc;\n        raw.extended_id = frame.extendedId;\n        raw.remote_frame = frame.remoteFrame;\n        raw.fd_frame = frame.fdFrame;\n        raw.bitrate_switch = frame.bitrateSwitch;\n        raw.error_state_indicator = frame.errorStateIndicator;\n        std::memcpy(raw.data, frame.data.data(), frame.data.size());\n        return raw;\n    }",
+          "    static inline Status fromRaw(const bsp_fdcan_frame_t &frame, CanFrame &publicFrame)\n    {\n        if (frame.dlc > publicFrame.data.size()) {\n            return Status::Param;\n        }\n        publicFrame = {};\n        publicFrame.id = frame.id;\n        publicFrame.dlc = frame.dlc;\n        publicFrame.extendedId = frame.extended_id;\n        publicFrame.remoteFrame = frame.remote_frame;\n        publicFrame.fdFrame = frame.fd_frame;\n        publicFrame.bitrateSwitch = frame.bitrate_switch;\n        publicFrame.errorStateIndicator = frame.error_state_indicator;\n        if (frame.dlc > 0U) {\n            std::memcpy(publicFrame.data.data(), frame.data, frame.dlc);\n        }\n        return Status::Ok;\n    }"
+        ],
+        "extra_includes": [
+          "<cstring>"
+        ],
+        "header_include": "bsp/interface/bsp_fdcan.h",
+        "include": "fdcan.hpp",
+        "internal_id_type": "bsp_fdcan_instance_t",
+        "methods": [
+          "Status init(bool loopback = false) const { return statusFromInternal(bsp_fdcan_init(toInternal(id_), loopback)); }",
+          "Status defaultConfig(bsp_fdcan_config_t &config, bool enableCanFd = false) const { return statusFromInternal(bsp_fdcan_get_default_config(toInternal(id_), &config, enableCanFd)); }",
+          "Status clock(std::uint32_t &frequencyHz) const { return statusFromInternal(bsp_fdcan_get_clock(toInternal(id_), &frequencyHz)); }",
+          "Status init(const bsp_fdcan_config_t &config) const { return statusFromInternal(bsp_fdcan_init_ex(toInternal(id_), &config)); }",
+          "Status write(const CanFrame &frame) const\n    {\n        if (frame.dlc > frame.data.size()) {\n            return Status::Param;\n        }\n        const auto raw = toRaw(frame);\n        return statusFromInternal(bsp_fdcan_transmit(toInternal(id_), &raw));\n    }",
+          "Status read(CanFrame &frame) const\n    {\n        bsp_fdcan_frame_t raw{};\n        const auto status = statusFromInternal(bsp_fdcan_receive(toInternal(id_), &raw));\n        if (status != Status::Ok) {\n            return status;\n        }\n        return fromRaw(raw, frame);\n    }",
+          "Status writeRaw(const bsp_fdcan_frame_t &frame) const { return statusFromInternal(bsp_fdcan_transmit(toInternal(id_), &frame)); }",
+          "Status readRaw(bsp_fdcan_frame_t &frame) const { return statusFromInternal(bsp_fdcan_receive(toInternal(id_), &frame)); }",
+          "Status filterMask(const bsp_fdcan_filter_t &filter) const { return statusFromInternal(bsp_fdcan_config_filter_mask(toInternal(id_), &filter)); }",
+          "Status globalFilter(const bsp_fdcan_global_filter_t &filter) const { return statusFromInternal(bsp_fdcan_set_global_filter(toInternal(id_), &filter)); }",
+          "Status protocolStatus(bsp_fdcan_protocol_status_t &status) const { return statusFromInternal(bsp_fdcan_get_protocol_status(toInternal(id_), &status)); }",
+          "Status errorCount(bsp_fdcan_error_count_t &count) const { return statusFromInternal(bsp_fdcan_get_error_count(toInternal(id_), &count)); }",
+          "Status onReceive(bsp_fdcan_rx_callback_t callback, void *arg) const { return statusFromInternal(bsp_fdcan_register_rx_callback(toInternal(id_), callback, arg)); }",
+          "Status onTransmit(bsp_fdcan_tx_callback_t callback, void *arg) const { return statusFromInternal(bsp_fdcan_register_tx_callback(toInternal(id_), callback, arg)); }"
+        ]
+      },
+      "instances": {
+        "Main": "BSP_FDCAN_MAIN"
+      }
+    },
+    "flash": {
+      "instances": {
+        "Main": "0"
+      }
+    },
+    "gpio": {
+      "instances": {
+        "EncoderCs": "BSP_GPIO_ENCODER_CS",
+        "Fault": "BSP_GPIO_NFAULT",
+        "FlashCs": "BSP_GPIO_FLASH_CS",
+        "Key": "BSP_GPIO_KEY",
+        "LedB": "BSP_GPIO_LED_B",
+        "LedG": "BSP_GPIO_LED_G",
+        "LedR": "BSP_GPIO_LED_R",
+        "Sleep": "BSP_GPIO_SLEEP"
+      }
+    },
+    "pwm": {
+      "instances": {
+        "Aux": "BSP_PWM_AUX",
+        "Main": "BSP_PWM_MAIN"
+      }
+    },
+    "reset": {
+      "instances": {
+        "Main": "BSP_RESET_MAIN"
+      }
+    },
+    "spi": {
+      "instances": {
+        "Encoder": "BSP_SPI_ENCODER",
+        "Flash": "BSP_SPI_FLASH"
+      }
+    },
+    "time": {
+      "instances": {
+        "Main": "0"
+      }
+    },
+    "timer": {
+      "generated": {
+        "extra_helpers": [
+          "    static constexpr bsp_tim_mode_t toInternal(TimerMode mode)\n    {\n        switch (mode) {\n        case TimerMode::Periodic:\n            return BSP_TIM_MODE_PERIODIC;\n        case TimerMode::Oneshot:\n            return BSP_TIM_MODE_ONESHOT;\n        case TimerMode::CaptureRising:\n            return BSP_TIM_MODE_CAPTURE_RISING;\n        case TimerMode::Compare:\n            return BSP_TIM_MODE_COMPARE;\n        }\n        return BSP_TIM_MODE_PERIODIC;\n    }"
+        ],
+        "header_include": "bsp/interface/bsp_tim.h",
+        "include": "tim.hpp",
+        "internal_id_type": "bsp_tim_instance_t",
+        "methods": [
+          "Status init(TimerMode mode, std::uint32_t ticks) const { return statusFromInternal(bsp_tim_init(toInternal(id_), toInternal(mode), ticks)); }",
+          "Status start() const { return statusFromInternal(bsp_tim_start(toInternal(id_))); }",
+          "Status stop() const { return statusFromInternal(bsp_tim_stop(toInternal(id_))); }",
+          "Status read(std::uint32_t &value) const { return statusFromInternal(bsp_tim_get_counter(toInternal(id_), &value)); }",
+          "Status capture(std::uint32_t &value) const { return statusFromInternal(bsp_tim_get_capture(toInternal(id_), &value)); }",
+          "Status compare(std::uint32_t ticks) const { return statusFromInternal(bsp_tim_set_compare(toInternal(id_), ticks)); }",
+          "Status triggerOutput(bsp_tim_trigger_output_t output = BSP_TIM_TRIGGER_OUTPUT_UPDATE) const { return statusFromInternal(bsp_tim_config_trigger_output(toInternal(id_), output)); }",
+          "Status triggerOutputUpdate() const { return triggerOutput(BSP_TIM_TRIGGER_OUTPUT_UPDATE); }",
+          "Status onEvent(TimerEventCallback callback, void *arg) const { return statusFromInternal(bsp_tim_register_event_callback(toInternal(id_), callback, arg)); }"
+        ]
+      },
+      "instances": {
+        "Aux": "BSP_TIM_AUX",
+        "Foc": "BSP_TIM_FOC",
+        "Timebase": "BSP_TIM_TIMEBASE"
+      }
+    },
+    "usb_cdc": {
+      "instances": {
+        "Main": "0"
+      }
+    },
+    "watchdog": {
+      "instances": {
+        "Main": "BSP_EWDG_MAIN"
+      }
+    }
+  }
+}

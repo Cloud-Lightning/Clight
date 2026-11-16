@@ -46,11 +46,16 @@ int32_t bsp_gptmr_init(bsp_gptmr_instance_t timer, bsp_gptmr_mode_t mode, uint32
 
     auto *map = &s_gptmr_map[timer];
     if (!map->initialized) {
-        gptimer_config_t config = {
-            .clk_src = GPTIMER_CLK_SRC_DEFAULT,
-            .direction = GPTIMER_COUNT_UP,
-            .resolution_hz = map->resolution_hz,
-        };
+        /*
+         * Zero-initialise then assign: see bsp_uart_esp32.cpp. IDF 6.x added
+         * `intr_priority` and `flags` to gptimer_config_t, and the global
+         * -Werror=missing-field-initializers turns a stale initialiser list
+         * into a hard build failure.
+         */
+        gptimer_config_t config = {};
+        config.clk_src = GPTIMER_CLK_SRC_DEFAULT;
+        config.direction = GPTIMER_COUNT_UP;
+        config.resolution_hz = map->resolution_hz;
         if (gptimer_new_timer(&config, &map->handle) != ESP_OK) {
             return BSP_ERROR;
         }

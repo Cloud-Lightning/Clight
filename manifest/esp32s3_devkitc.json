@@ -16,6 +16,12 @@
         "Cam0": "BSP_CAM0"
       }
     },
+    "can": {
+      "backend": "generic",
+      "instances": {
+        "Can0": "BSP_CAN_MAIN"
+      }
+    },
     "dac": {
       "instances": {
         "Dac0": "BSP_DAC_MAIN"
@@ -23,8 +29,14 @@
     },
     "gpio": {
       "instances": {
-        "Gpio0": "BSP_GPIO_KEY",
-        "Gpio2": "BSP_GPIO_LED"
+        "Key1": "BSP_GPIO_KEY1",
+        "Key2": "BSP_GPIO_KEY2",
+        "LcdBacklight": "BSP_GPIO_LCD_BACKLIGHT",
+        "LcdCs": "BSP_GPIO_LCD_CS",
+        "LcdDc": "BSP_GPIO_LCD_DC",
+        "LcdReset": "BSP_GPIO_LCD_RESET",
+        "Led": "BSP_GPIO_LED",
+        "Led1": "BSP_GPIO_LED1"
       }
     },
     "i2c": {
@@ -99,7 +111,7 @@
     },
     "spi": {
       "instances": {
-        "Spi2": "BSP_SPI_MAIN"
+        "Lcd": "BSP_SPI_MAIN"
       }
     },
     "timer": {
@@ -119,8 +131,9 @@
     },
     "uart": {
       "instances": {
-        "Uart0": "BSP_UART_DEBUG",
-        "Uart1": "BSP_UART_APP"
+        "Debug": "BSP_UART_DEBUG",
+        "Mcu": "BSP_UART_APP",
+        "Mcu2": "BSP_UART_APP2"
       }
     },
     "usb_serial_jtag": {

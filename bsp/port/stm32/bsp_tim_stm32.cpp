@@ -27,23 +27,47 @@ typedef struct {
     void *callback_arg;
 } tim_map_t;
 
-static TIM_HandleTypeDef s_htim_adc_trigger;
+/*
+ * Binding guards must come from the BOARD, not from the chip.
+ *
+ * CMSIS defines TIM1/TIM2/TIM3/... for every instance the *silicon* has, but
+ * htimN / MX_TIMN_Init only exist for the instances *this project* generated in
+ * CubeMX. A bare `#if defined(TIM3)` therefore references htim3 on boards that
+ * never generated it -- a hard link error, and the core of the "one framework,
+ * many boards" conflict.
+ *
+ * `BSP_STM32_ENABLE_<PERIPH>_BINDING` is the framework's existing switch for
+ * exactly this (it was already used for USART1 / SPI2 / SPI6 / TIM12). The board
+ * must define it in board_config.h for every peripheral whose CubeMX handle it
+ * owns. Without it the peripheral is simply not bound, instead of not building.
+ */
+#if defined(TIM1) && defined(BSP_STM32_ENABLE_TIM1_BINDING)
+static void tim_init_fn_tim1()
+{
+    MX_TIM1_Init();
+}
+#endif
 
-static void tim_init_fn_main()
+#if defined(TIM2) && defined(BSP_STM32_ENABLE_TIM2_BINDING)
+static void tim_init_fn_tim2()
+{
+    MX_TIM2_Init();
+}
+#endif
+
+#if defined(TIM3) && defined(BSP_STM32_ENABLE_TIM3_BINDING)
+static void tim_init_fn_tim3()
+{
+    MX_TIM3_Init();
+}
+#endif
+
+#if defined(TIM12) && defined(BSP_STM32_ENABLE_TIM12_BINDING)
+static void tim_init_fn_tim12()
 {
     MX_TIM12_Init();
 }
-
-static void tim_init_fn_adc_trigger()
-{
-    __HAL_RCC_TIM2_CLK_ENABLE();
-    s_htim_adc_trigger.Instance = TIM2;
-    s_htim_adc_trigger.Init.Prescaler = BSP_TIM_MAIN_DEFAULT_PRESCALER;
-    s_htim_adc_trigger.Init.CounterMode = TIM_COUNTERMODE_UP;
-    s_htim_adc_trigger.Init.Period = 999U;
-    s_htim_adc_trigger.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-    s_htim_adc_trigger.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-}
+#endif
 
 #define BSP_TIM_MAP_ITEM(name, base, irq, features, has_pinmux) { base, irq, features, (has_pinmux) != 0U, nullptr, nullptr, false, false, false, nullptr, nullptr },
 static tim_map_t s_tim_map[BSP_TIM_MAX] = {
@@ -58,11 +82,37 @@ static void attach_tim_bindings()
         return;
     }
 
-    s_tim_map[BSP_TIM_MAIN].handle = &htim12;
-    s_tim_map[BSP_TIM_MAIN].init_fn = tim_init_fn_main;
-    s_tim_map[BSP_TIM_ADC_TRIGGER].handle = &s_htim_adc_trigger;
-    s_tim_map[BSP_TIM_ADC_TRIGGER].init_fn = tim_init_fn_adc_trigger;
-    s_tim_map[BSP_TIM_ADC_TRIGGER].internal_handle = true;
+    for (std::uint32_t index = 0; index < BSP_TIM_MAX; ++index) {
+        auto &map = s_tim_map[index];
+#if defined(TIM1) && defined(BSP_STM32_ENABLE_TIM1_BINDING)
+        if (map.base == TIM1) {
+            map.handle = &htim1;
+            map.init_fn = tim_init_fn_tim1;
+            continue;
+        }
+#endif
+#if defined(TIM2) && defined(BSP_STM32_ENABLE_TIM2_BINDING)
+        if (map.base == TIM2) {
+            map.handle = &htim2;
+            map.init_fn = tim_init_fn_tim2;
+            continue;
+        }
+#endif
+#if defined(TIM3) && defined(BSP_STM32_ENABLE_TIM3_BINDING)
+        if (map.base == TIM3) {
+            map.handle = &htim3;
+            map.init_fn = tim_init_fn_tim3;
+            continue;
+        }
+#endif
+#if defined(TIM12) && defined(BSP_STM32_ENABLE_TIM12_BINDING)
+        if (map.base == TIM12) {
+            map.handle = &htim12;
+            map.init_fn = tim_init_fn_tim12;
+            continue;
+        }
+#endif
+    }
     attached = true;
 }
 
@@ -77,11 +127,16 @@ static int32_t ensure_tim_initialized(bsp_tim_instance_t timer)
     if (!map.has_pinmux) {
         return BSP_ERROR_UNSUPPORTED;
     }
-    if (map.handle == nullptr || map.init_fn == nullptr) {
+    if (map.handle == nullptr) {
         return BSP_ERROR_PARAM;
     }
     if (!map.initialized) {
-        map.init_fn();
+        if ((map.handle->Instance != map.base) && (map.init_fn != nullptr)) {
+            map.init_fn();
+        }
+        if (map.handle->Instance != map.base) {
+            return BSP_ERROR_PARAM;
+        }
         map.initialized = true;
     }
     return BSP_OK;
@@ -199,6 +254,11 @@ static uint32_t timer_source_clock_hz(TIM_TypeDef *timer)
     return (clk_config.APB1CLKDivider == RCC_HCLK_DIV1) ? pclk : (pclk * 2U);
 }
 
+static bool timer_counter_active(const TIM_HandleTypeDef *handle)
+{
+    return (handle != nullptr) && ((handle->Instance->CR1 & TIM_CR1_CEN) != 0U);
+}
+
 int32_t bsp_tim_start(bsp_tim_instance_t timer)
 {
     const auto init_status = ensure_tim_initialized(timer);
@@ -216,7 +276,10 @@ int32_t bsp_tim_start(bsp_tim_instance_t timer)
         HAL_NVIC_EnableIRQ(map.irq);
     }
     const auto status = use_interrupt ? HAL_TIM_Base_Start_IT(map.handle) : HAL_TIM_Base_Start(map.handle);
-    return (status == HAL_OK) ? BSP_OK : BSP_ERROR_BUSY;
+    if (status == HAL_OK) {
+        return BSP_OK;
+    }
+    return timer_counter_active(map.handle) ? BSP_OK : BSP_ERROR_BUSY;
 }
 
 int32_t bsp_tim_stop(bsp_tim_instance_t timer)
@@ -308,12 +371,14 @@ int32_t bsp_tim_register_event_callback(bsp_tim_instance_t timer, bsp_tim_event_
     return BSP_OK;
 }
 
-extern "C" void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+static void dispatch_period_elapsed(TIM_HandleTypeDef *htim)
 {
+#if defined(TIM4)
     if (htim->Instance == TIM4) {
         HAL_IncTick();
         return;
     }
+#endif
 
     attach_tim_bindings();
     for (std::uint32_t index = 0; index < BSP_TIM_MAX; ++index) {
@@ -332,6 +397,21 @@ extern "C" void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     if (bsp_stm32_pwm_period_callback != nullptr) {
         bsp_stm32_pwm_period_callback(htim);
     }
+}
+
+extern "C" void bsp_stm32_tim_period_elapsed_bridge(TIM_HandleTypeDef *htim)
+{
+    dispatch_period_elapsed(htim);
+}
+
+extern "C" void bsp_stm32_tim_handle_period_elapsed(TIM_HandleTypeDef *htim)
+{
+    bsp_stm32_tim_period_elapsed_bridge(htim);
+}
+
+extern "C" __attribute__((weak)) void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+    bsp_stm32_tim_period_elapsed_bridge(htim);
 }
 
 #if BSP_STM32_FRAMEWORK_OWNS_TIM_IRQ_HANDLERS

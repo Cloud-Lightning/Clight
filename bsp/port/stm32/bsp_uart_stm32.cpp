@@ -24,14 +24,30 @@ typedef struct {
 } uart_map_t;
 
 static void attach_uart_bindings();
+
+#if defined(DMA1_Stream2) && defined(DMA1_Stream4) && defined(DMA_REQUEST_USART1_RX) && defined(DMA_REQUEST_USART1_TX)
+#define BSP_STM32_UART1_DMA_SUPPORTED 1
+#endif
+
+#if defined(BSP_STM32_UART1_DMA_SUPPORTED)
 static DMA_HandleTypeDef s_uart1_dma_rx;
 static DMA_HandleTypeDef s_uart1_dma_tx;
 static bool s_uart1_dma_configured = false;
+#endif
 
-static void uart_init_fn_debug()
+#if defined(USART1) && defined(BSP_STM32_ENABLE_USART1_BINDING)
+static void uart_init_fn_usart1()
 {
     MX_USART1_UART_Init();
 }
+#endif
+
+#if defined(USART3)
+static void uart_init_fn_usart3()
+{
+    MX_USART3_UART_Init();
+}
+#endif
 
 #define BSP_UART_MAP_ITEM(name, base, irq, features) \
     { base, irq, static_cast<std::uint32_t>(features), nullptr, nullptr, BSP_TRANSFER_MODE_AUTO, false, nullptr, 0U, nullptr, nullptr },
@@ -116,6 +132,24 @@ static bool uart_dma_tx_available(const uart_map_t &map)
 static bool uart_dma_rx_available(const uart_map_t &map)
 {
     return uart_has_feature(map, BSP_UART_FEATURE_DMA_RX) && (map.handle != nullptr) && (map.handle->hdmarx != nullptr);
+}
+
+static bool uart_has_dma_feature(const uart_map_t &map)
+{
+    return uart_has_feature(map, BSP_UART_FEATURE_DMA_TX) || uart_has_feature(map, BSP_UART_FEATURE_DMA_RX);
+}
+
+static int32_t ensure_uart_dma_support(const uart_map_t &map, bool required)
+{
+    if (!uart_has_dma_feature(map)) {
+        return required ? BSP_ERROR_UNSUPPORTED : BSP_OK;
+    }
+
+    if (stm32_support_has_feature(Stm32SupportFeature::CubeMxDma)) {
+        return stm32_cubemx_dma_ensure_initialized() ? BSP_OK : BSP_ERROR;
+    }
+
+    return required ? (stm32_cubemx_dma_ensure_initialized() ? BSP_OK : BSP_ERROR_UNSUPPORTED) : BSP_OK;
 }
 
 static int32_t resolve_uart_tx_mode(const uart_map_t &map, bsp_transfer_mode_t *out_mode)
@@ -203,14 +237,21 @@ static void attach_uart_bindings()
 
     for (std::uint32_t index = 0; index < BSP_UART_MAX; ++index) {
         auto &map = s_uart_map[index];
-        switch (static_cast<bsp_uart_instance_t>(index)) {
-        case BSP_UART_DEBUG:
+        (void) index;
+#if defined(USART1) && defined(BSP_STM32_ENABLE_USART1_BINDING)
+        if (map.base == USART1) {
             map.handle = &huart1;
-            map.init_fn = uart_init_fn_debug;
-            break;
-        default:
-            break;
+            map.init_fn = uart_init_fn_usart1;
+            continue;
         }
+#endif
+#if defined(USART3)
+        if (map.base == USART3) {
+            map.handle = &huart3;
+            map.init_fn = uart_init_fn_usart3;
+            continue;
+        }
+#endif
     }
 
     attached = true;
@@ -218,6 +259,7 @@ static void attach_uart_bindings()
 
 static bool configure_uart1_dma(uart_map_t &map)
 {
+#if defined(BSP_STM32_UART1_DMA_SUPPORTED)
     if (map.handle == nullptr) {
         return false;
     }
@@ -263,6 +305,10 @@ static bool configure_uart1_dma(uart_map_t &map)
     HAL_NVIC_EnableIRQ(DMA1_Stream4_IRQn);
     s_uart1_dma_configured = true;
     return true;
+#else
+    (void) map;
+    return false;
+#endif
 }
 
 static int32_t ensure_uart_initialized(bsp_uart_instance_t uart)
@@ -278,7 +324,10 @@ static int32_t ensure_uart_initialized(bsp_uart_instance_t uart)
     }
 
     if (!map.initialized) {
-        stm32_dma_ensure_initialized();
+        const auto dma_status = ensure_uart_dma_support(map, false);
+        if (dma_status != BSP_OK) {
+            return dma_status;
+        }
         map.init_fn();
         if ((uart == BSP_UART_DEBUG) &&
             (uart_has_feature(map, BSP_UART_FEATURE_DMA_RX) || uart_has_feature(map, BSP_UART_FEATURE_DMA_TX))) {
@@ -317,6 +366,12 @@ int32_t bsp_uart_init(bsp_uart_instance_t uart,
     const auto mode_status = validate_uart_init_mode(map, transfer_mode);
     if (mode_status != BSP_OK) {
         return mode_status;
+    }
+    if (transfer_mode == BSP_TRANSFER_MODE_DMA) {
+        const auto dma_status = ensure_uart_dma_support(map, true);
+        if (dma_status != BSP_OK) {
+            return dma_status;
+        }
     }
 
     const auto ensure_status = ensure_uart_initialized(uart);
@@ -388,6 +443,37 @@ int32_t bsp_uart_send(bsp_uart_instance_t uart, uint8_t *data, uint16_t len, uin
 
     const uint32_t effective_timeout = (timeout == 0U) ? HAL_MAX_DELAY : timeout;
     return (HAL_UART_Transmit(s_uart_map[uart].handle, data, len, effective_timeout) == HAL_OK) ? BSP_OK : BSP_ERROR_TIMEOUT;
+}
+
+int32_t bsp_uart_receive(bsp_uart_instance_t uart, uint8_t *rx_buf, uint16_t max_len, uint32_t timeout, uint16_t *received)
+{
+    if ((uart >= BSP_UART_MAX) || (rx_buf == nullptr) || (max_len == 0U) || (received == nullptr)) {
+        return BSP_ERROR_PARAM;
+    }
+    const auto ensure_status = ensure_uart_initialized(uart);
+    if (ensure_status != BSP_OK) {
+        return ensure_status;
+    }
+
+    *received = 0U;
+    const uint32_t effective_timeout = (timeout == 0U) ? 1U : timeout;
+    const auto status = HAL_UART_Receive(s_uart_map[uart].handle, rx_buf, 1U, effective_timeout);
+    if (status == HAL_TIMEOUT) {
+        return BSP_ERROR_TIMEOUT;
+    }
+    if (status != HAL_OK) {
+        return BSP_ERROR;
+    }
+
+    *received = 1U;
+    while (*received < max_len) {
+        if (HAL_UART_Receive(s_uart_map[uart].handle, &rx_buf[*received], 1U, 0U) != HAL_OK) {
+            break;
+        }
+        *received = static_cast<uint16_t>(*received + 1U);
+    }
+
+    return BSP_OK;
 }
 
 int32_t bsp_uart_send_async(bsp_uart_instance_t uart, const uint8_t *data, uint16_t len)
@@ -542,16 +628,20 @@ extern "C" void Handle_IDLE_Callback(void)
     emit_uart_event(map.handle, BSP_UART_EVENT_RX_IDLE, map.rx_buffer, received, BSP_OK);
 }
 
+#if defined(DMA1_Stream2)
 extern "C" void DMA1_Stream2_IRQHandler(void)
 {
     if (s_uart1_dma_configured) {
         HAL_DMA_IRQHandler(&s_uart1_dma_rx);
     }
 }
+#endif
 
+#if defined(DMA1_Stream4)
 extern "C" void DMA1_Stream4_IRQHandler(void)
 {
     if (s_uart1_dma_configured) {
         HAL_DMA_IRQHandler(&s_uart1_dma_tx);
     }
 }
+#endif

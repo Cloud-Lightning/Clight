@@ -28,6 +28,7 @@ extern "C" {
 #define BSP_UART_FEATURE_STOP_2            (1U << 13)
 #define BSP_UART_FEATURE_WORD_7            (1U << 14)
 #define BSP_UART_FEATURE_WORD_8            (1U << 15)
+#define BSP_UART_FEATURE_BLOCKING_RX       (1U << 16)
 
 #include "board_config.h"
 
@@ -83,6 +84,13 @@ typedef enum {
 
 typedef void (*bsp_uart_event_callback_t)(bsp_uart_event_t event, uint8_t *data, uint16_t len, int32_t status, void *arg);
 
+typedef struct {
+    uint32_t frame_errors;
+    uint32_t parity_errors;
+    uint32_t fifo_overflows;
+    uint32_t buffer_full;
+} bsp_uart_error_counters_t;
+
 int32_t bsp_uart_init(bsp_uart_instance_t uart,
                       uint32_t baudrate,
                       bsp_uart_parity_t parity,
@@ -91,9 +99,11 @@ int32_t bsp_uart_init(bsp_uart_instance_t uart,
                       bsp_transfer_mode_t transfer_mode,
                       uint8_t irq_priority);
 int32_t bsp_uart_send(bsp_uart_instance_t uart, uint8_t *data, uint16_t len, uint32_t timeout);
+int32_t bsp_uart_receive(bsp_uart_instance_t uart, uint8_t *rx_buf, uint16_t max_len, uint32_t timeout, uint16_t *received);
 int32_t bsp_uart_send_async(bsp_uart_instance_t uart, const uint8_t *data, uint16_t len);
 int32_t bsp_uart_receive_it(bsp_uart_instance_t uart, uint8_t *rx_buf, uint16_t max_len);
 int32_t bsp_uart_register_event_callback(bsp_uart_instance_t uart, bsp_uart_event_callback_t callback, void *arg);
+int32_t bsp_uart_get_error_counters(bsp_uart_instance_t uart, bsp_uart_error_counters_t *counters);
 
 #ifdef __cplusplus
 }

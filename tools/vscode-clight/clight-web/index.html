@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Clight is a compact embedded framework that keeps application code independent from STM32 HAL, HPM SDK, and ESP-IDF." />
+  <title>Clight Embedded Framework</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      color: #111;
+      font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: #fff;
+      line-height: 1.7;
+    }
+
+    .shell {
+      width: min(960px, calc(100% - 48px));
+      margin: 0 auto;
+    }
+
+    /* Header */
+    header {
+      border-bottom: 1px solid #111;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 64px;
+    }
+
+    .brand {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      text-decoration: none;
+      color: #111;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 24px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .nav-links a {
+      color: #111;
+      text-decoration: none;
+    }
+
+    .nav-links a:hover {
+      text-decoration: underline;
+    }
+
+    /* Sections */
+    section {
+      padding: 56px 0;
+      border-bottom: 1px solid #111;
+    }
+
+    section:last-of-type {
+      border-bottom: none;
+    }
+
+    h1 {
+      font-size: clamp(32px, 5vw, 52px);
+      line-height: 1.1;
+      letter-spacing: -0.04em;
+      margin-bottom: 16px;
+    }
+
+    h2 {
+      font-size: clamp(22px, 3vw, 32px);
+      letter-spacing: -0.03em;
+      margin-bottom: 12px;
+    }
+
+    h3 {
+      font-size: 18px;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+    }
+
+    p {
+      color: #333;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 72px 0 56px;
+    }
+
+    .lead {
+      font-size: 17px;
+      max-width: 640px;
+      color: #444;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 28px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 20px;
+      border: 1px solid #111;
+      border-radius: 0;
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+      color: #111;
+      background: #fff;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .btn:hover {
+      background: #111;
+      color: #fff;
+    }
+
+    .btn.primary {
+      background: #111;
+      color: #fff;
+    }
+
+    .btn.primary:hover {
+      background: #333;
+    }
+
+    /* Code block */
+    pre {
+      margin: 20px 0 0;
+      padding: 20px;
+      border: 1px solid #111;
+      overflow-x: auto;
+      font: 600 13px/1.8 "Cascadia Code", Consolas, monospace;
+      color: #111;
+      background: #fafafa;
+    }
+
+    /* Cards */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-top: 24px;
+    }
+
+    .card {
+      padding: 20px;
+      border: 1px solid #111;
+    }
+
+    .card p {
+      font-size: 14px;
+      color: #444;
+    }
+
+    .card code {
+      font-size: 13px;
+      background: #f0f0f0;
+      padding: 1px 4px;
+    }
+
+    /* Platform grid */
+    .platforms {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-top: 24px;
+    }
+
+    .platform {
+      padding: 20px;
+      border: 1px solid #111;
+    }
+
+    .platform strong {
+      display: block;
+      font-size: 16px;
+      margin-bottom: 8px;
+    }
+
+    .platform p {
+      font-size: 14px;
+      color: #444;
+    }
+
+    /* List */
+    .list {
+      margin-top: 20px;
+      padding: 0;
+      list-style: none;
+    }
+
+    .list li {
+      padding: 12px 16px;
+      border: 1px solid #111;
+      border-bottom: none;
+      font-size: 14px;
+      color: #333;
+    }
+
+    .list li:last-child {
+      border-bottom: 1px solid #111;
+    }
+
+    .list code {
+      font-size: 13px;
+      background: #f0f0f0;
+      padding: 1px 4px;
+    }
+
+    /* Note */
+    .note {
+      margin-top: 20px;
+      padding: 14px 16px;
+      border: 1px solid #111;
+      font-size: 14px;
+      color: #333;
+      background: #fafafa;
+    }
+
+    /* Architecture diagram */
+    .arch {
+      margin-top: 20px;
+      font: 600 13px/2 "Cascadia Code", Consolas, monospace;
+      color: #111;
+    }
+
+    /* Footer */
+    footer {
+      padding: 32px 0;
+      border-top: 1px solid #111;
+      font-size: 14px;
+      color: #555;
+    }
+
+    footer a {
+      color: #111;
+    }
+
+    /* Responsive */
+    @media (max-width: 720px) {
+      .nav {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 12px 0;
+      }
+
+      .cards,
+      .platforms {
+        grid-template-columns: 1fr;
+      }
+
+      .hero {
+        padding-top: 40px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="shell nav">
+    <a class="brand" href="#">Clight</a>
+    <nav class="nav-links">
+      <a href="#architecture">Architecture</a>
+      <a href="#platforms">Platforms</a>
+      <a href="#usage">Usage</a>
+      <a href="https://github.com/Cloud-Lightning/Clight">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="shell hero">
+    <h1>One embedded API across real chips.</h1>
+    <p class="lead">
+      Clight keeps application modules away from STM32 HAL, HPM SDK, and ESP-IDF details.
+      Board capability tables decide what is available; unsupported hardware returns explicit errors instead of fake success.
+    </p>
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/Cloud-Lightning/Clight">Framework repo</a>
+      <a class="btn" href="#usage">Quick start</a>
+    </div>
+
+    <pre><code>#include "Gpio.hpp"
+#include "Spi.hpp"
+#include "Can.hpp"
+#include "Adc.hpp"
+
+Gpio led(GpioId::StatusLed);
+Spi  imuBus(SpiId::Spi2);
+Can  can(CanId::Fdcan1);
+
+led.initOutput();
+can.init(500000U);</code></pre>
+  </section>
+
+  <section class="shell">
+    <h2>Principles</h2>
+    <div class="cards">
+      <article class="card">
+        <h3>API stays clean</h3>
+        <p>Business code includes one C++ API set. It does not include HAL, HPM SDK, or ESP-IDF headers directly.</p>
+      </article>
+      <article class="card">
+        <h3>BSP owns hardware</h3>
+        <p>Chip differences stay inside <code>bsp/port/&lt;platform&gt;</code> and board capability declarations.</p>
+      </article>
+      <article class="card">
+        <h3>No silent fallback</h3>
+        <p>DMA, interrupt, full duplex, injected ADC, and other features return <code>Unsupported</code> when the board cannot provide them.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="architecture" class="shell">
+    <h2>Layering that keeps projects portable.</h2>
+    <p>
+      Clight is organized as application modules, generated C++ wrappers, C BSP interfaces,
+      platform ports, and the vendor SDK layer below. Each layer has one job.
+    </p>
+    <div class="arch">
+<pre>Application / Modules
+        |
+Generated C++ API: bsp/api
+        |
+Unified C BSP interface: bsp/interface
+        |
+Platform port: bsp/port/stm32 | hpm | esp32
+        |
+Vendor SDK: STM32 HAL | HPM SDK | ESP-IDF</pre>
+    </div>
+  </section>
+
+  <section id="platforms" class="shell">
+    <h2>Built around STM32, HPM, and ESP32.</h2>
+    <div class="platforms">
+      <article class="platform">
+        <strong>STM32H7</strong>
+        <p>GPIO, Timer/PWM, SPI, I2C, UART, ADC16, FDCAN, CRC, RNG, RTC, watchdog interfaces, and explicit unsupported stubs for unconfigured heavy peripherals.</p>
+      </article>
+      <article class="platform">
+        <strong>HPM5E31</strong>
+        <p>GPIO, Timer/PWM/PWMV2, SPI, I2C, UART, ADC16, MCAN, ENET/ECAT interfaces, CRC/EWDG, and board capability declarations.</p>
+      </article>
+      <article class="platform">
+        <strong>ESP32-S3</strong>
+        <p>GPIO, UART, SPI, I2C, ADC, Timer/PWM/LEDC, USB Serial JTAG, Wi-Fi, HTTP, BLE skeleton, and TinyUSB hooks.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="usage" class="shell">
+    <h2>Framework source only. Vendor code stays outside.</h2>
+    <ul class="list">
+      <li>Use CubeMX or your STM32 board project to provide generated <code>Core/Drivers</code>.</li>
+      <li>Install HPM SDK separately and point CMake to the SDK in your local environment.</li>
+      <li>Build ESP32 targets inside an activated ESP-IDF environment.</li>
+      <li>Keep build outputs, SDK mirrors, credentials, and private machine paths out of Git.</li>
+    </ul>
+    <div class="note">
+      This public release intentionally excludes <code>vendor/</code>, CubeMX generated source, build directories,
+      binary images, and local secrets.
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="shell">
+    Clight framework: <a href="https://github.com/Cloud-Lightning/Clight">github.com/Cloud-Lightning/Clight</a>
+  </div>
+</footer>
+
+</body>
+</html>

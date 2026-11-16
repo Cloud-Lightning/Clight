@@ -56,10 +56,61 @@ const Ws2812Ops kSpiOps = {
     .busy = spiBusy,
 };
 
+Status rmtInit(void *context)
+{
+    if (context == nullptr) {
+        return Status::Param;
+    }
+    const auto instance = *static_cast<bsp_rmt_instance_t *>(context);
+    return statusFromInternal(bsp_rmt_init(instance));
+}
+
+Status rmtWrite(void *context, std::span<const Rgb888> pixels)
+{
+    if (context == nullptr) {
+        return Status::Param;
+    }
+
+    const auto instance = *static_cast<bsp_rmt_instance_t *>(context);
+    std::array<std::uint8_t, 192> grb{};
+    if ((pixels.size() * 3U) > grb.size()) {
+        return Status::Param;
+    }
+
+    std::size_t offset = 0U;
+    for (const auto &pixel : pixels) {
+        grb[offset++] = pixel.g;
+        grb[offset++] = pixel.r;
+        grb[offset++] = pixel.b;
+    }
+
+    return statusFromInternal(bsp_rmt_ws2812_write(instance, grb.data(), static_cast<std::uint16_t>(offset)));
+}
+
+bool rmtBusy(void *context)
+{
+    if (context == nullptr) {
+        return false;
+    }
+    const auto instance = *static_cast<bsp_rmt_instance_t *>(context);
+    return statusFromInternal(bsp_rmt_wait_done(instance, 0U)) == Status::Busy;
+}
+
+const Ws2812Ops kRmtOps = {
+    .init = rmtInit,
+    .write = rmtWrite,
+    .busy = rmtBusy,
+};
+
 } // namespace
 
 Ws2812::Ws2812(Spi &bus, std::span<Rgb888> pixels)
     : Ws2812(kSpiOps, &bus, pixels)
+{
+}
+
+Ws2812::Ws2812(bsp_rmt_instance_t rmt, std::span<Rgb888> pixels)
+    : Ws2812(kRmtOps, new bsp_rmt_instance_t(rmt), pixels)
 {
 }
 

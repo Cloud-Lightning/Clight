@@ -47,10 +47,39 @@ static void attach_pwm_bindings()
         return;
     }
 
-    s_pwm_map[BSP_PWM_MAIN].handle = &s_pwm_map[BSP_PWM_MAIN].owned_handle;
-
-    s_pwm_map[BSP_PWM_BUZZER].handle = &htim12;
-    s_pwm_map[BSP_PWM_BUZZER].init_fn = MX_TIM12_Init;
+    for (std::uint32_t index = 0; index < BSP_PWM_MAX; ++index) {
+        auto &map = s_pwm_map[index];
+        /* Board-level switch, not chip-level: see bsp_tim_stm32.cpp for why
+         * `#if defined(TIMx)` alone is wrong. */
+#if defined(TIM1) && defined(BSP_STM32_ENABLE_TIM1_BINDING)
+        if (map.base == TIM1) {
+            map.handle = &htim1;
+            map.init_fn = MX_TIM1_Init;
+            continue;
+        }
+#endif
+#if defined(TIM2) && defined(BSP_STM32_ENABLE_TIM2_BINDING)
+        if (map.base == TIM2) {
+            map.handle = &htim2;
+            map.init_fn = MX_TIM2_Init;
+            continue;
+        }
+#endif
+#if defined(TIM3) && defined(BSP_STM32_ENABLE_TIM3_BINDING)
+        if (map.base == TIM3) {
+            map.handle = &htim3;
+            map.init_fn = MX_TIM3_Init;
+            continue;
+        }
+#endif
+#if defined(TIM12) && defined(BSP_STM32_ENABLE_TIM12_BINDING)
+        if (map.base == TIM12) {
+            map.handle = &htim12;
+            map.init_fn = MX_TIM12_Init;
+            continue;
+        }
+#endif
+    }
 
     attached = true;
 }
@@ -124,60 +153,50 @@ static uint32_t timer_source_clock_hz(TIM_TypeDef *timer)
     return (clk.APB1CLKDivider == RCC_HCLK_DIV1) ? pclk : (pclk * 2U);
 }
 
-static int32_t init_tim1_resource(pwm_map_t &map)
+static bool timer_counter_active(const TIM_HandleTypeDef *handle)
 {
-    __HAL_RCC_GPIOA_CLK_ENABLE();
-    __HAL_RCC_GPIOB_CLK_ENABLE();
-    __HAL_RCC_TIM1_CLK_ENABLE();
+    return (handle != nullptr) && ((handle->Instance->CR1 & TIM_CR1_CEN) != 0U);
+}
 
-    GPIO_InitTypeDef gpio = {};
-    gpio.Mode = GPIO_MODE_AF_PP;
-    gpio.Pull = GPIO_NOPULL;
-    gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-    gpio.Alternate = GPIO_AF1_TIM1;
+static bool timer_handle_ready(const pwm_map_t &map)
+{
+    return (map.handle != nullptr) && (map.handle->Instance == map.base);
+}
 
-    gpio.Pin = GPIO_PIN_8;
-    HAL_GPIO_Init(GPIOA, &gpio);
-
-    gpio.Pin = GPIO_PIN_13;
-    HAL_GPIO_Init(GPIOB, &gpio);
-
-    map.handle->Instance = map.base;
-    map.handle->Init.Prescaler = 0U;
-    map.handle->Init.CounterMode = TIM_COUNTERMODE_UP;
-    map.handle->Init.Period = 999U;
-    map.handle->Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-    map.handle->Init.RepetitionCounter = 0U;
-    map.handle->Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-
-    if (HAL_TIM_Base_Init(map.handle) != HAL_OK) {
-        return BSP_ERROR;
+static bool hal_channel_active(const TIM_HandleTypeDef *handle, uint32_t hal_channel)
+{
+    if (handle == nullptr) {
+        return false;
     }
-    if (HAL_TIM_PWM_Init(map.handle) != HAL_OK) {
-        return BSP_ERROR;
+    switch (hal_channel) {
+    case TIM_CHANNEL_1:
+        return (handle->Instance->CCER & TIM_CCER_CC1E) != 0U;
+    case TIM_CHANNEL_2:
+        return (handle->Instance->CCER & TIM_CCER_CC2E) != 0U;
+    case TIM_CHANNEL_3:
+        return (handle->Instance->CCER & TIM_CCER_CC3E) != 0U;
+    case TIM_CHANNEL_4:
+        return (handle->Instance->CCER & TIM_CCER_CC4E) != 0U;
+    default:
+        return false;
     }
+}
 
-    TIM_BreakDeadTimeConfigTypeDef bdtr = {};
-    bdtr.OffStateRunMode = TIM_OSSR_DISABLE;
-    bdtr.OffStateIDLEMode = TIM_OSSI_DISABLE;
-    bdtr.LockLevel = TIM_LOCKLEVEL_OFF;
-    bdtr.DeadTime = 0U;
-    bdtr.BreakState = TIM_BREAK_DISABLE;
-    bdtr.BreakPolarity = TIM_BREAKPOLARITY_HIGH;
-    bdtr.BreakFilter = 0U;
-    bdtr.Break2State = TIM_BREAK2_DISABLE;
-    bdtr.Break2Polarity = TIM_BREAK2POLARITY_HIGH;
-    bdtr.Break2Filter = 0U;
-    bdtr.AutomaticOutput = TIM_AUTOMATICOUTPUT_DISABLE;
-    if (HAL_TIMEx_ConfigBreakDeadTime(map.handle, &bdtr) != HAL_OK) {
-        return BSP_ERROR;
+static bool hal_channel_n_active(const TIM_HandleTypeDef *handle, uint32_t hal_channel)
+{
+    if (handle == nullptr) {
+        return false;
     }
-
-    HAL_NVIC_SetPriority(TIM1_UP_IRQn, 5, 0);
-    HAL_NVIC_EnableIRQ(TIM1_UP_IRQn);
-    HAL_NVIC_SetPriority(TIM1_CC_IRQn, 5, 0);
-    HAL_NVIC_EnableIRQ(TIM1_CC_IRQn);
-    return BSP_OK;
+    switch (hal_channel) {
+    case TIM_CHANNEL_1:
+        return (handle->Instance->CCER & TIM_CCER_CC1NE) != 0U;
+    case TIM_CHANNEL_2:
+        return (handle->Instance->CCER & TIM_CCER_CC2NE) != 0U;
+    case TIM_CHANNEL_3:
+        return (handle->Instance->CCER & TIM_CCER_CC3NE) != 0U;
+    default:
+        return false;
+    }
 }
 
 static int32_t ensure_initialized(bsp_pwm_instance_t instance)
@@ -201,17 +220,13 @@ static int32_t ensure_initialized(bsp_pwm_instance_t instance)
         return BSP_ERROR_PARAM;
     }
     if (map.initialized) {
-        return BSP_OK;
+        return timer_handle_ready(map) ? BSP_OK : BSP_ERROR_PARAM;
     }
 
-    if (instance == BSP_PWM_MAIN) {
-        const auto status = init_tim1_resource(map);
-        if (status != BSP_OK) {
-            return status;
-        }
-    } else if (map.init_fn != nullptr) {
+    if (!timer_handle_ready(map) && map.init_fn != nullptr) {
         map.init_fn();
-    } else {
+    }
+    if (!timer_handle_ready(map)) {
         return BSP_ERROR_PARAM;
     }
 
@@ -219,21 +234,12 @@ static int32_t ensure_initialized(bsp_pwm_instance_t instance)
     return BSP_OK;
 }
 
-static int32_t configure_pwm_channel(pwm_map_t &map, uint32_t hal_channel, uint32_t pulse)
-{
-    TIM_OC_InitTypeDef oc = {};
-    oc.OCMode = TIM_OCMODE_PWM1;
-    oc.Pulse = pulse;
-    oc.OCPolarity = TIM_OCPOLARITY_HIGH;
-    oc.OCNPolarity = TIM_OCNPOLARITY_HIGH;
-    oc.OCFastMode = TIM_OCFAST_DISABLE;
-    oc.OCIdleState = TIM_OCIDLESTATE_RESET;
-    oc.OCNIdleState = TIM_OCNIDLESTATE_RESET;
-    return (HAL_TIM_PWM_ConfigChannel(map.handle, &oc, hal_channel) == HAL_OK) ? BSP_OK : BSP_ERROR;
-}
-
 static int32_t apply_duty(pwm_map_t &map, uint8_t logical_channel, float duty_percent)
 {
+    if (!timer_handle_ready(map)) {
+        return BSP_ERROR_PARAM;
+    }
+
     uint32_t hal_channel = 0U;
     if (!logical_channel_to_hal(map, logical_channel, hal_channel)) {
         return BSP_ERROR_PARAM;
@@ -251,17 +257,52 @@ static int32_t apply_duty(pwm_map_t &map, uint8_t logical_channel, float duty_pe
     if (pulse >= period) {
         pulse = period - 1U;
     }
-    const auto config_status = configure_pwm_channel(map, hal_channel, pulse);
-    if (config_status != BSP_OK) {
-        return config_status;
-    }
-
     __HAL_TIM_SET_COMPARE(map.handle, hal_channel, pulse);
     return BSP_OK;
 }
 
+static int32_t apply_output_state(pwm_map_t &map, uint8_t logical_channel, bool complementary, bool enable)
+{
+    if (!map.running) {
+        return BSP_OK;
+    }
+    if (!timer_handle_ready(map)) {
+        return BSP_ERROR_PARAM;
+    }
+
+    uint32_t hal_channel = 0U;
+    if (!logical_channel_to_hal(map, logical_channel, hal_channel)) {
+        return BSP_ERROR_PARAM;
+    }
+
+    HAL_StatusTypeDef status = HAL_OK;
+    if (complementary) {
+        if (enable && hal_channel_n_active(map.handle, hal_channel)) {
+            return BSP_OK;
+        }
+        if (!enable && !hal_channel_n_active(map.handle, hal_channel)) {
+            return BSP_OK;
+        }
+        status = enable ? HAL_TIMEx_PWMN_Start(map.handle, hal_channel)
+                        : HAL_TIMEx_PWMN_Stop(map.handle, hal_channel);
+    } else {
+        if (enable && hal_channel_active(map.handle, hal_channel)) {
+            return BSP_OK;
+        }
+        if (!enable && !hal_channel_active(map.handle, hal_channel)) {
+            return BSP_OK;
+        }
+        status = enable ? HAL_TIM_PWM_Start(map.handle, hal_channel)
+                        : HAL_TIM_PWM_Stop(map.handle, hal_channel);
+    }
+    return (status == HAL_OK) ? BSP_OK : BSP_ERROR_BUSY;
+}
+
 static int32_t configure_trigger_compare(pwm_map_t &map, uint32_t compare_ticks)
 {
+    if (!timer_handle_ready(map)) {
+        return BSP_ERROR_PARAM;
+    }
     if (!pwm_supports(map, BSP_PWM_FEATURE_TRIGGER_COMPARE)) {
         return BSP_ERROR_UNSUPPORTED;
     }
@@ -289,6 +330,17 @@ static int32_t configure_trigger_compare(pwm_map_t &map, uint32_t compare_ticks)
     return BSP_OK;
 }
 
+static void disable_advanced_timer_outputs(TIM_HandleTypeDef *handle)
+{
+#if defined(TIM_BDTR_MOE)
+    if (handle != nullptr) {
+        handle->Instance->BDTR &= ~TIM_BDTR_MOE;
+    }
+#else
+    (void) handle;
+#endif
+}
+
 } // namespace
 
 int32_t bsp_pwm_init(bsp_pwm_instance_t instance, uint32_t freq_hz, bsp_pwm_align_t align_mode)
@@ -312,6 +364,9 @@ int32_t bsp_pwm_init(bsp_pwm_instance_t instance, uint32_t freq_hz, bsp_pwm_alig
     }
 
     auto &map = s_pwm_map[instance];
+    if (!timer_handle_ready(map)) {
+        return BSP_ERROR_PARAM;
+    }
     const uint32_t clock_hz = timer_source_clock_hz(map.base);
     if (clock_hz == 0U) {
         return BSP_ERROR_UNSUPPORTED;
@@ -399,6 +454,28 @@ int32_t bsp_pwm_set_duty(bsp_pwm_instance_t instance, uint8_t channel, float dut
     return apply_duty(s_pwm_map[instance], channel, duty_percent);
 }
 
+int32_t bsp_pwm_set_duty3(bsp_pwm_instance_t instance, float duty0_percent, float duty1_percent, float duty2_percent)
+{
+    if (instance >= BSP_PWM_MAX) {
+        return BSP_ERROR_PARAM;
+    }
+    const auto init_status = ensure_initialized(instance);
+    if (init_status != BSP_OK) {
+        return init_status;
+    }
+
+    auto &map = s_pwm_map[instance];
+    const auto status0 = apply_duty(map, 0U, duty0_percent);
+    if (status0 != BSP_OK) {
+        return status0;
+    }
+    const auto status1 = apply_duty(map, 1U, duty1_percent);
+    if (status1 != BSP_OK) {
+        return status1;
+    }
+    return apply_duty(map, 2U, duty2_percent);
+}
+
 int32_t bsp_pwm_set_compare_ticks(bsp_pwm_instance_t instance, uint8_t compare_index, uint32_t compare_ticks)
 {
     if (instance >= BSP_PWM_MAX) {
@@ -410,13 +487,21 @@ int32_t bsp_pwm_set_compare_ticks(bsp_pwm_instance_t instance, uint8_t compare_i
     }
 
     auto &map = s_pwm_map[instance];
+    if (!timer_handle_ready(map)) {
+        return BSP_ERROR_PARAM;
+    }
     const auto arr = __HAL_TIM_GET_AUTORELOAD(map.handle);
     if (compare_ticks > arr) {
         return BSP_ERROR_PARAM;
     }
 
-    if (compare_index == 0U) {
-        return apply_duty(map, 0U, (static_cast<float>(compare_ticks) * 100.0f) / static_cast<float>(arr + 1U));
+    if ((compare_index >= 1U) && (compare_index <= 3U)) {
+        uint32_t hal_channel = 0U;
+        if (!logical_channel_to_hal(map, static_cast<uint8_t>(compare_index - 1U), hal_channel)) {
+            return BSP_ERROR_PARAM;
+        }
+        __HAL_TIM_SET_COMPARE(map.handle, hal_channel, compare_ticks);
+        return BSP_OK;
     }
     if (compare_index == 4U) {
         const auto status = configure_trigger_compare(map, compare_ticks);
@@ -443,7 +528,7 @@ int32_t bsp_pwm_enable_output(bsp_pwm_instance_t instance, uint8_t channel, bsp_
     }
 
     map.output_enabled[index] = (state == BSP_ENABLE);
-    return BSP_OK;
+    return apply_output_state(map, channel, false, map.output_enabled[index]);
 }
 
 int32_t bsp_pwm_enable_pair(bsp_pwm_instance_t instance, uint8_t channel, bsp_state_t state)
@@ -462,6 +547,30 @@ int32_t bsp_pwm_enable_pair(bsp_pwm_instance_t instance, uint8_t channel, bsp_st
         return (state == BSP_DISABLE) ? BSP_OK : BSP_ERROR_UNSUPPORTED;
     }
     map.pair_enabled[index] = (state == BSP_ENABLE);
+    return apply_output_state(map, channel, true, map.pair_enabled[index]);
+}
+
+int32_t bsp_pwm_enable_complementary_outputs(bsp_pwm_instance_t instance, bsp_state_t state)
+{
+    if (instance >= BSP_PWM_MAX) {
+        return BSP_ERROR_PARAM;
+    }
+
+    const auto init_status = ensure_initialized(instance);
+    if (init_status != BSP_OK) {
+        return init_status;
+    }
+
+    for (std::uint8_t channel = 0U; channel < 3U; ++channel) {
+        const auto output_status = bsp_pwm_enable_output(instance, channel, state);
+        if (output_status != BSP_OK) {
+            return output_status;
+        }
+        const auto pair_status = bsp_pwm_enable_pair(instance, channel, state);
+        if (pair_status != BSP_OK) {
+            return pair_status;
+        }
+    }
     return BSP_OK;
 }
 
@@ -511,6 +620,24 @@ int32_t bsp_pwm_force_output(bsp_pwm_instance_t instance, uint8_t channel, bsp_l
     return apply_duty(s_pwm_map[instance], channel, (level == BSP_LEVEL_HIGH) ? 100.0f : 0.0f);
 }
 
+int32_t bsp_pwm_force_off(bsp_pwm_instance_t instance)
+{
+    if (instance >= BSP_PWM_MAX) {
+        return BSP_ERROR_PARAM;
+    }
+
+    const auto init_status = ensure_initialized(instance);
+    if (init_status != BSP_OK) {
+        return init_status;
+    }
+
+    auto &map = s_pwm_map[instance];
+    const auto stop_status = bsp_pwm_stop(instance);
+    disable_advanced_timer_outputs(map.handle);
+    map.running = false;
+    return stop_status;
+}
+
 int32_t bsp_pwm_start(bsp_pwm_instance_t instance)
 {
     if (instance >= BSP_PWM_MAX) {
@@ -522,8 +649,11 @@ int32_t bsp_pwm_start(bsp_pwm_instance_t instance)
     }
 
     auto &map = s_pwm_map[instance];
+    if (!timer_handle_ready(map)) {
+        return BSP_ERROR_PARAM;
+    }
     const auto base_status = (map.callback != nullptr) ? HAL_TIM_Base_Start_IT(map.handle) : HAL_TIM_Base_Start(map.handle);
-    if (base_status != HAL_OK) {
+    if ((base_status != HAL_OK) && !timer_counter_active(map.handle)) {
         return BSP_ERROR_BUSY;
     }
 
@@ -532,19 +662,19 @@ int32_t bsp_pwm_start(bsp_pwm_instance_t instance)
                                      (index == 1U) ? TIM_CHANNEL_2 :
                                      (index == 2U) ? TIM_CHANNEL_3 :
                                                      TIM_CHANNEL_4;
-        if (map.output_enabled[index] && HAL_TIM_PWM_Start(map.handle, hal_channel) != HAL_OK) {
+        if (map.output_enabled[index] && !hal_channel_active(map.handle, hal_channel) &&
+            HAL_TIM_PWM_Start(map.handle, hal_channel) != HAL_OK) {
             return BSP_ERROR_BUSY;
         }
-        if (map.pair_enabled[index] && HAL_TIMEx_PWMN_Start(map.handle, hal_channel) != HAL_OK) {
+        if (map.pair_enabled[index] && !hal_channel_n_active(map.handle, hal_channel) &&
+            HAL_TIMEx_PWMN_Start(map.handle, hal_channel) != HAL_OK) {
             return BSP_ERROR_BUSY;
         }
     }
 
-    if (map.trigger_compare_configured && HAL_TIM_PWM_Start(map.handle, TIM_CHANNEL_4) != HAL_OK) {
+    if (map.trigger_compare_configured && !hal_channel_active(map.handle, TIM_CHANNEL_4) &&
+        HAL_TIM_PWM_Start(map.handle, TIM_CHANNEL_4) != HAL_OK) {
         return BSP_ERROR_BUSY;
-    }
-    if (map.callback != nullptr) {
-        __HAL_TIM_ENABLE_IT(map.handle, TIM_IT_CC1);
     }
     map.running = true;
     return BSP_OK;
@@ -556,9 +686,16 @@ int32_t bsp_pwm_stop(bsp_pwm_instance_t instance)
         return BSP_ERROR_PARAM;
     }
 
+    attach_pwm_bindings();
     auto &map = s_pwm_map[instance];
     if (map.handle == nullptr) {
         return BSP_ERROR;
+    }
+    if (!timer_handle_ready(map) && map.init_fn != nullptr) {
+        map.init_fn();
+    }
+    if (!timer_handle_ready(map)) {
+        return BSP_ERROR_PARAM;
     }
 
     for (std::uint8_t index = 0U; index < k_tim_channel_count; ++index) {
@@ -574,10 +711,20 @@ int32_t bsp_pwm_stop(bsp_pwm_instance_t instance)
     if (pwm_supports(map, BSP_PWM_FEATURE_TRIGGER_COMPARE)) {
         (void) HAL_TIM_PWM_Stop(map.handle, TIM_CHANNEL_4);
     }
+    disable_advanced_timer_outputs(map.handle);
     (void) HAL_TIM_Base_Stop_IT(map.handle);
     (void) HAL_TIM_Base_Stop(map.handle);
-    __HAL_TIM_DISABLE_IT(map.handle, TIM_IT_CC1);
     map.running = false;
+    return BSP_OK;
+}
+
+int32_t bsp_pwm_is_running(bsp_pwm_instance_t instance, bsp_state_t *state)
+{
+    if ((instance >= BSP_PWM_MAX) || (state == nullptr)) {
+        return BSP_ERROR_PARAM;
+    }
+
+    *state = s_pwm_map[instance].running ? BSP_ENABLE : BSP_DISABLE;
     return BSP_OK;
 }
 

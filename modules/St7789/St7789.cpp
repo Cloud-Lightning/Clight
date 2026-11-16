@@ -23,6 +23,7 @@ constexpr std::uint8_t kCmdPowerControl = 0xD0U;
 constexpr std::uint8_t kCmdPositiveGamma = 0xE0U;
 constexpr std::uint8_t kCmdNegativeGamma = 0xE1U;
 constexpr std::uint8_t kCmdDisplayInversionOff = 0x20U;
+constexpr std::uint8_t kCmdDisplayInversionOn = 0x21U;
 
 } // namespace
 
@@ -37,7 +38,8 @@ St7789::St7789(Spi &bus,
                std::uint16_t xOffset,
                std::uint16_t yOffset,
                std::uint32_t busFrequencyHz,
-               DelayCallback delay)
+               DelayCallback delay,
+               bool displayInversion)
     : bus_(bus),
       chipSelect_(chipSelect),
       dataCommand_(dataCommand),
@@ -48,7 +50,8 @@ St7789::St7789(Spi &bus,
       xOffset_(xOffset),
       yOffset_(yOffset),
       busFrequencyHz_(busFrequencyHz),
-      delay_(delay)
+      delay_(delay),
+      displayInversion_(displayInversion)
 {
 }
 
@@ -193,7 +196,7 @@ Status St7789::init()
             return status;
         }
     }
-    status = writeCommand(kCmdDisplayInversionOff);
+    status = writeCommand(displayInversion_ ? kCmdDisplayInversionOn : kCmdDisplayInversionOff);
     if (status != Status::Ok) {
         return status;
     }

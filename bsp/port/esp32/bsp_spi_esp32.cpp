@@ -2,12 +2,17 @@
 
 #include "driver/spi_master.h"
 
+#ifndef BSP_SPI_MAIN_MAX_TRANSFER_SIZE
+#define BSP_SPI_MAIN_MAX_TRANSFER_SIZE 4096U
+#endif
+
 typedef struct {
     spi_host_device_t host;
     int sclk_pin;
     int mosi_pin;
     int miso_pin;
     int clock_hz;
+    int max_transfer_size;
     bool initialized;
     spi_device_handle_t device;
     spi_transaction_t async_transaction;
@@ -18,7 +23,7 @@ typedef struct {
 } spi_instance_map_t;
 
 #define BSP_SPI_MAP_ITEM(name, base, irq, clk, has_pinmux, features) \
-    { static_cast<spi_host_device_t>(base), static_cast<int>(name##_SCLK_PIN), static_cast<int>(name##_MOSI_PIN), static_cast<int>(name##_MISO_PIN), static_cast<int>(name##_CLOCK_HZ), false, nullptr, {}, false, nullptr, nullptr, BSP_SPI_EVENT_TRANSFER },
+    { static_cast<spi_host_device_t>(base), static_cast<int>(name##_SCLK_PIN), static_cast<int>(name##_MOSI_PIN), static_cast<int>(name##_MISO_PIN), static_cast<int>(name##_CLOCK_HZ), static_cast<int>(name##_MAX_TRANSFER_SIZE), false, nullptr, {}, false, nullptr, nullptr, BSP_SPI_EVENT_TRANSFER },
 static spi_instance_map_t s_spi_map[BSP_SPI_MAX] = {
     BSP_SPI_LIST(BSP_SPI_MAP_ITEM)
 };
@@ -59,6 +64,7 @@ int32_t bsp_spi_init(bsp_spi_instance_t spi,
     bus_config.miso_io_num = map->miso_pin;
     bus_config.quadwp_io_num = -1;
     bus_config.quadhd_io_num = -1;
+    bus_config.max_transfer_sz = map->max_transfer_size;
 
     const auto bus_status = spi_bus_initialize(map->host, &bus_config, SPI_DMA_CH_AUTO);
     if (bus_status != ESP_OK && bus_status != ESP_ERR_INVALID_STATE) {

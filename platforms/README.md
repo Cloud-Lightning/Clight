@@ -1,11 +1,11 @@
-# Platform Templates
+# Clight platform notes
 
-This directory contains minimal platform entry templates.
+This directory is documentation-only. Real project integration belongs to the
+project-owned `app/` directory and root build files.
 
-It does not contain complete generated vendor projects. Add those locally when building a real board:
+- HPM: `app/CMakeLists.txt`, `app/cmake/hpm_app.cmake`, `app/boards/<board>`, `app/src/main.cpp`
+- ESP-IDF: root `CMakeLists.txt`, root `main/main.cpp`, `app/sdkconfig.defaults`
+- STM32: project CubeMX `Core/Drivers` plus a project `app/` adapter
 
-- HPM generated board packages go under `platforms/hpm/boards/<board_name>/`.
-- STM32CubeMX output can go under `platforms/stm32/board/<board_name>/` or in a product repository.
-- ESP-IDF local `sdkconfig` and `build/` stay local.
-
-See `docs/03_generated_files.md`.
+Keep Clight focused on framework code: `bsp`, `modules`, `services`, `vendor`,
+`tools`, and `docs`.

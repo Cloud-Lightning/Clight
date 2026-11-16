@@ -134,6 +134,8 @@ int32_t bsp_adc16_configure_preemption(bsp_adc16_instance_t adc,
                                        uint8_t count,
                                        bsp_state_t hardware_trigger);
 int32_t bsp_adc16_start_preemption(bsp_adc16_instance_t adc);
+int32_t bsp_adc16_read_preemption(bsp_adc16_instance_t adc, uint8_t rank, uint16_t *value);
+int32_t bsp_adc16_read_preemption3(bsp_adc16_instance_t adc, uint16_t *value0, uint16_t *value1, uint16_t *value2);
 int32_t bsp_adc16_register_preemption_callback(bsp_adc16_instance_t adc, bsp_adc16_preemption_callback_t callback, void *arg);
 
 #ifdef __cplusplus

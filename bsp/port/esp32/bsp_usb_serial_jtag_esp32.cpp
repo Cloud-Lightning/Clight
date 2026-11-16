@@ -17,7 +17,8 @@ int32_t bsp_usb_serial_jtag_init(bsp_usb_serial_jtag_instance_t instance)
     }
 
     usb_serial_jtag_driver_config_t config = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
-    if (usb_serial_jtag_driver_install(&config) != ESP_OK) {
+    const auto status = usb_serial_jtag_driver_install(&config);
+    if ((status != ESP_OK) && (status != ESP_ERR_INVALID_STATE)) {
         return BSP_ERROR;
     }
 

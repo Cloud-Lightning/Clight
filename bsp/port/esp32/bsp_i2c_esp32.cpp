@@ -7,6 +7,7 @@ typedef struct {
     i2c_port_t port;
     int scl_pin;
     int sda_pin;
+    bool has_pinmux;
     uint32_t clock_hz;
     bool initialized;
     bsp_i2c_event_callback_t event_callback;
@@ -14,7 +15,7 @@ typedef struct {
 } i2c_instance_map_t;
 
 #define BSP_I2C_MAP_ITEM(name, base, irq, clk, has_pinmux, features) \
-    { static_cast<i2c_port_t>(base), static_cast<int>(name##_SCL_PIN), static_cast<int>(name##_SDA_PIN), static_cast<uint32_t>(name##_CLOCK_HZ), false, nullptr, nullptr },
+    { static_cast<i2c_port_t>(base), static_cast<int>(name##_SCL_PIN), static_cast<int>(name##_SDA_PIN), (has_pinmux) != 0, static_cast<uint32_t>(name##_CLOCK_HZ), false, nullptr, nullptr },
 static i2c_instance_map_t s_i2c_map[BSP_I2C_MAX] = {
     BSP_I2C_LIST(BSP_I2C_MAP_ITEM)
 };
@@ -33,6 +34,9 @@ int32_t bsp_i2c_init(bsp_i2c_instance_t i2c,
     }
 
     auto *map = &s_i2c_map[i2c];
+    if (!map->has_pinmux || map->scl_pin < 0 || map->sda_pin < 0) {
+        return BSP_ERROR_UNSUPPORTED;
+    }
     if (map->initialized) {
         return BSP_OK;
     }
@@ -65,8 +69,9 @@ int32_t bsp_i2c_write(bsp_i2c_instance_t i2c, uint16_t device_address, const uin
     if ((i2c >= BSP_I2C_MAX) || (data == nullptr) || (size == 0U)) {
         return BSP_ERROR_PARAM;
     }
-    if (bsp_i2c_init(i2c, 0U, BSP_DISABLE, BSP_TRANSFER_MODE_AUTO, 0U) != BSP_OK) {
-        return BSP_ERROR;
+    const auto init_status = bsp_i2c_init(i2c, 0U, BSP_DISABLE, BSP_TRANSFER_MODE_AUTO, 0U);
+    if (init_status != BSP_OK) {
+        return init_status;
     }
 
     return (i2c_master_write_to_device(s_i2c_map[i2c].port,
@@ -81,8 +86,9 @@ int32_t bsp_i2c_read(bsp_i2c_instance_t i2c, uint16_t device_address, uint8_t *d
     if ((i2c >= BSP_I2C_MAX) || (data == nullptr) || (size == 0U)) {
         return BSP_ERROR_PARAM;
     }
-    if (bsp_i2c_init(i2c, 0U, BSP_DISABLE, BSP_TRANSFER_MODE_AUTO, 0U) != BSP_OK) {
-        return BSP_ERROR;
+    const auto init_status = bsp_i2c_init(i2c, 0U, BSP_DISABLE, BSP_TRANSFER_MODE_AUTO, 0U);
+    if (init_status != BSP_OK) {
+        return init_status;
     }
 
     return (i2c_master_read_from_device(s_i2c_map[i2c].port,

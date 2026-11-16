@@ -7,14 +7,18 @@ The public repository contains the framework layer and the vendor-origin source 
 ## Repository Contents
 
 - `bsp/interface`: unified C BSP interfaces and status/error types.
-- `bsp/api`: public C++ API wrappers used by application code.
+- `bsp/api`: placement guidance for project-generated public C++ API wrappers.
 - `bsp/port/stm32`: STM32 HAL/LL backed BSP implementations.
 - `bsp/port/hpm`: HPM SDK backed BSP implementations.
 - `bsp/port/esp32`: ESP-IDF backed BSP implementations.
 - `bsp/chip`: chip and board capability declarations.
 - `modules`: reusable devices and services built on top of Clight APIs.
 - `vendor`: maintained third-party or vendor-origin source used by Clight, such as adapted HPM lwIP/EtherCAT glue and TinyUSB.
-- `platforms`: minimal platform entry templates only.
+- `platforms`: platform integration notes.
+- `templates/app`: project-owned application entry templates.
+- `cmake/clight_stm32.cmake`: STM32 framework library integration.
+- `services/esp32`: optional ESP-IDF service implementations.
+- `tools/vscode-clight`: VS Code integration source.
 - `tools/clight_codegen`: C++ API generation tool.
 - `docs`: architecture, generated-file placement, porting, and release rules.
 
@@ -43,12 +47,38 @@ Application code should include public API headers such as:
 
 Application code should not directly include STM32 HAL, HPM SDK, or ESP-IDF headers unless it is inside a platform BSP port or a platform-specific extension.
 
+Generate API wrappers into each project's build directory, typically
+`<build>/clight_api/bsp/api`, and add that output to the include path. They are
+not checked into the shared framework source tree. See
+[the API placement guide](bsp/api/README.md) and
+[the November 2026 source sync notes](docs/source_sync_20261116.md).
+
+## App Entry
+
+Clight does not own the product `main()` or ESP-IDF `app_main()`. The product
+workspace owns a thin entry layer and calls the common application interface:
+
+```cpp
+void AppMain();
+```
+
+Generate the app entry files from a project root that contains `Clight/`:
+
+```powershell
+python Clight\tools\clight_app_init.py --platform esp32
+python Clight\tools\clight_app_init.py --platform hpm
+python Clight\tools\clight_app_init.py --platform stm32
+```
+
+Templates live in `templates/app`. Existing files are skipped unless `--force`
+is passed.
+
 ## Platform Templates
 
 The checked-in `platforms` folder is intentionally minimal:
 
-- HPM board files must be generated locally into `platforms/hpm/boards/<board_name>/`.
-- STM32CubeMX output must be generated locally into `platforms/stm32/board/<board_name>/` or kept in a product repository.
+- HPM board files and STM32CubeMX output belong to the product workspace; see
+  the generated `app/` integration notes for the selected platform.
 - ESP32 `sdkconfig`, `build/`, credentials, and managed components stay local.
 
 See `docs/03_generated_files.md` before creating a real board project.

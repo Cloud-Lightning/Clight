@@ -8,9 +8,12 @@
 #include "Spi.hpp"
 #include "Ws2812Ops.hpp"
 
+#include "bsp/interface/bsp_rmt.h"
+
 class Ws2812 {
 public:
     Ws2812(Spi &bus, std::span<Rgb888> pixels);
+    Ws2812(bsp_rmt_instance_t rmt, std::span<Rgb888> pixels);
     Ws2812(const Ws2812Ops &ops, void *context, std::span<Rgb888> pixels);
 
     Status init();

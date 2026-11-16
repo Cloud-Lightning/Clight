@@ -19,7 +19,8 @@ public:
            std::uint16_t xOffset = 0U,
            std::uint16_t yOffset = 0U,
            std::uint32_t busFrequencyHz = 0U,
-           DelayCallback delay = nullptr);
+           DelayCallback delay = nullptr,
+           bool displayInversion = false);
 
     Status init() override;
     Status clear() override;
@@ -52,4 +53,5 @@ private:
     std::uint16_t yOffset_ = 0U;
     std::uint32_t busFrequencyHz_ = 0U;
     DelayCallback delay_ = nullptr;
+    bool displayInversion_ = false;
 };

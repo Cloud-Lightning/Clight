@@ -1,0 +1,26 @@
+{
+  "board": "esp32c3_clight_gateway",
+  "modules": {
+    "uart": {
+      "instances": {
+        "Debug": "BSP_UART_DEBUG",
+        "Mcu": "BSP_UART_APP"
+      }
+    },
+    "spi": {
+      "instances": {
+        "Lcd": "BSP_SPI_MAIN"
+      }
+    },
+    "rmt": {
+      "instances": {
+        "Rmt0": "BSP_RMT_MAIN"
+      }
+    },
+    "wifi": {
+      "instances": {
+        "WifiSta": "BSP_WIFI_MAIN"
+      }
+    }
+  }
+}

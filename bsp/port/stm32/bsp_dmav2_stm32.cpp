@@ -59,7 +59,9 @@ static int32_t ensure_dmav2_initialized(bsp_dmav2_instance_t instance)
         return BSP_OK;
     }
 
-    stm32_dma_ensure_initialized();
+    if (!stm32_cubemx_dma_ensure_initialized()) {
+        return BSP_ERROR_UNSUPPORTED;
+    }
 
     map.handle.Instance = map.stream;
     map.handle.Init.Request = DMA_REQUEST_MEM2MEM;

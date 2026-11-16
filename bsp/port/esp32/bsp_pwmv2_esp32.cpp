@@ -74,6 +74,10 @@ int32_t bsp_pwmv2_init(bsp_pwmv2_instance_t instance, uint32_t freq_hz, bsp_pwmv
         .flags = {
             .output_invert = 0,
         },
+        // ESP-IDF 6.x added ledc_channel_config_t::deconfigure. It must be listed
+        // because ESP-IDF builds with -Werror=missing-field-initializers, and
+        // designated initializers must follow declaration order.
+        .deconfigure = false,
     };
     if (ledc_channel_config(&channel_config) != ESP_OK) {
         return BSP_ERROR;

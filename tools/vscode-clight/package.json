@@ -1,0 +1,297 @@
+{
+  "name": "clight-vscode-helper",
+  "displayName": "Clight Helper",
+  "description": "VSCode helper commands for Clight multi-platform projects.",
+  "version": "0.1.4",
+  "publisher": "clight",
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onCommand:clight.openView",
+    "onCommand:clight.selectPlatform",
+    "onCommand:clight.generateApi",
+    "onCommand:clight.configureBuild",
+    "onCommand:clight.build",
+    "onCommand:clight.configureAndBuild",
+    "onCommand:clight.flash",
+    "onCommand:clight.openBoardConfig",
+    "onCommand:clight.openPlatformCMake",
+    "onCommand:clight.openPlatformMain",
+    "onCommand:clight.ensureAppLayer",
+    "onCommand:clight.openEsp32Terminal",
+    "onCommand:clight.buildEsp32UsbDevice",
+    "onCommand:clight.buildEsp32UsbHost",
+    "onCommand:clight.refreshView",
+    "onView:clight.actions"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "clight",
+          "title": "Clight",
+          "icon": "media/clight.svg"
+        }
+      ]
+    },
+    "views": {
+      "clight": [
+        {
+          "id": "clight.actions",
+          "name": "Actions"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "clight.openView",
+        "title": "Clight: Open View",
+        "icon": "$(layout-sidebar-left)"
+      },
+      {
+        "command": "clight.selectPlatform",
+        "title": "Clight: Select Platform"
+      },
+      {
+        "command": "clight.generateApi",
+        "title": "Clight: Generate API"
+      },
+      {
+        "command": "clight.configureBuild",
+        "title": "Clight: Configure Build"
+      },
+      {
+        "command": "clight.build",
+        "title": "Clight: Build"
+      },
+      {
+        "command": "clight.configureAndBuild",
+        "title": "Clight: Configure and Build"
+      },
+      {
+        "command": "clight.flash",
+        "title": "Clight: Flash"
+      },
+      {
+        "command": "clight.openBoardConfig",
+        "title": "Clight: Open Board Config"
+      },
+      {
+        "command": "clight.openPlatformCMake",
+        "title": "Clight: Open App CMake"
+      },
+      {
+        "command": "clight.openPlatformMain",
+        "title": "Clight: Open App Main"
+      },
+      {
+        "command": "clight.ensureAppLayer",
+        "title": "Clight: Ensure App Layer"
+      },
+      {
+        "command": "clight.openEsp32Terminal",
+        "title": "Clight: Open ESP-IDF Terminal"
+      },
+      {
+        "command": "clight.buildEsp32UsbDevice",
+        "title": "Clight: Build ESP32 TinyUSB Device"
+      },
+      {
+        "command": "clight.buildEsp32UsbHost",
+        "title": "Clight: Build ESP32 TinyUSB Host"
+      },
+      {
+        "command": "clight.refreshView",
+        "title": "Clight: Refresh View",
+        "icon": "$(refresh)"
+      }
+    ],
+    "configuration": {
+      "title": "Clight",
+      "properties": {
+        "clight.root": {
+          "type": "string",
+          "default": "Clight",
+          "description": "Path to the Clight framework root, relative to the workspace folder unless absolute."
+        },
+        "clight.platform": {
+          "type": "string",
+          "enum": [
+            "stm32",
+            "hpm",
+            "esp32"
+          ],
+          "default": "stm32",
+          "description": "Active Clight target platform."
+        },
+        "clight.pythonPath": {
+          "type": "string",
+          "default": "python",
+          "description": "Python command used for Clight API code generation."
+        },
+        "clight.cmakePath": {
+          "type": "string",
+          "default": "cmake",
+          "description": "CMake command path."
+        },
+        "clight.stm32.buildDir": {
+          "type": "string",
+          "default": "${workspaceFolder}/build/stm32-clight-core-control",
+          "description": "STM32 CMake build directory."
+        },
+        "clight.stm32.configureArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra CMake configure arguments for STM32."
+        },
+        "clight.stm32.flashCommand": {
+          "type": "string",
+          "default": "",
+          "description": "Optional STM32 flash command. It runs from the workspace folder."
+        },
+        "clight.hpm.buildDir": {
+          "type": "string",
+          "default": "${workspaceFolder}/build/hpm5e31-ecat-flash-xip",
+          "description": "HPM CMake build directory."
+        },
+        "clight.hpm.configureArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "-GNinja",
+            "-DBOARD_TYPE=hpm5e31_lqfp",
+            "-DHPM_BUILD_TYPE=flash_xip",
+            "-DAPP_ENABLE_ETHERCAT_IO=ON",
+            "-DAPP_ENABLE_LWIP_TCPECHO=OFF",
+            "-DAPP_ENABLE_LWIP_HTTP_SERVER=OFF",
+            "-DAPP_ENABLE_CLIGHT_SELFTEST=OFF",
+            "-DAPP_ENABLE_TINYUSB_CDC=OFF"
+          ],
+          "description": "Extra CMake configure arguments for HPM."
+        },
+        "clight.hpm.flashCommand": {
+          "type": "string",
+          "default": "",
+          "description": "Optional HPM flash command. It runs from the workspace folder."
+        },
+        "clight.esp32.buildDir": {
+          "type": "string",
+          "default": "build_clight_verify",
+          "description": "ESP-IDF build directory, relative to the workspace root unless absolute."
+        },
+        "clight.esp32.idfPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional ESP-IDF root path. If set with esp32.pythonPath, the extension runs python tools/idf.py directly."
+        },
+        "clight.esp32.pythonPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional ESP-IDF Python environment executable path."
+        },
+        "clight.esp32.pythonEnvPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional IDF_PYTHON_ENV_PATH value."
+        },
+        "clight.esp32.romElfDir": {
+          "type": "string",
+          "default": "",
+          "description": "Optional ESP_ROM_ELF_DIR value for ESP-IDF gdbinit generation."
+        },
+        "clight.esp32.extraPath": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra PATH entries for ESP-IDF tools, such as xtensa toolchain, ninja, and cmake bin directories."
+        },
+        "clight.esp32.flashCommand": {
+          "type": "string",
+          "default": "",
+          "description": "Optional ESP32 flash command. If empty, Clight uses idf.py flash."
+        }
+      }
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "clight.openView"
+        },
+        {
+          "command": "clight.selectPlatform"
+        },
+        {
+          "command": "clight.generateApi"
+        },
+        {
+          "command": "clight.configureBuild"
+        },
+        {
+          "command": "clight.build"
+        },
+        {
+          "command": "clight.configureAndBuild"
+        },
+        {
+          "command": "clight.flash"
+        },
+        {
+          "command": "clight.openBoardConfig"
+        },
+        {
+          "command": "clight.openPlatformCMake"
+        },
+        {
+          "command": "clight.openPlatformMain"
+        },
+        {
+          "command": "clight.ensureAppLayer"
+        },
+        {
+          "command": "clight.openEsp32Terminal"
+        },
+        {
+          "command": "clight.buildEsp32UsbDevice"
+        },
+        {
+          "command": "clight.buildEsp32UsbHost"
+        },
+        {
+          "command": "clight.refreshView"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "clight.refreshView",
+          "when": "view == clight.actions",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^2.15.0",
+    "typescript": "^5.4.5"
+  }
+}
