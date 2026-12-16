@@ -53,6 +53,9 @@ void wifi_event_handler(void *, esp_event_base_t event_base, std::int32_t event_
         if (event_id == WIFI_EVENT_STA_START) {
             s_status.staEnabled = true;
         } else if (event_id == WIFI_EVENT_STA_DISCONNECTED) {
+            const auto *disc = static_cast<const wifi_event_sta_disconnected_t *>(event_data);
+            ESP_LOGW("ClightWiFi", "STA disconnected reason=%u retry=%d",
+                     disc ? static_cast<unsigned>(disc->reason) : 0U, s_retry_count);
             s_status.staConnected = false;
             std::strcpy(s_status.ip, "0.0.0.0");
             if (s_retry_count < kMaxStaRetry) {
@@ -207,9 +210,13 @@ Status WifiService::connectSta(const WifiStaConfig &config)
     if (esp_wifi_start() != ESP_OK) {
         return Status::Error;
     }
+
+    (void)esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW20);
+    (void)esp_wifi_set_max_tx_power(kWifiStaTxPowerQuarterDbm);
     s_wifi_started = true;
     s_status.started = true;
     (void)esp_wifi_set_ps(WIFI_PS_NONE);
+    (void)esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW20);
     // Reduce RF peak current during association to ease 3V3 supply stress.
     (void)esp_wifi_set_max_tx_power(kWifiStaTxPowerQuarterDbm);
 
@@ -287,16 +294,6 @@ Status WifiService::startAp(const WifiApConfig &config)
         return mode_status;
     }
 
-#if defined(CONFIG_SOC_WIFI_SUPPORT_5G) && CONFIG_SOC_WIFI_SUPPORT_5G
-    if (esp_wifi_set_band_mode(config.prefer5g ? WIFI_BAND_MODE_5G_ONLY : WIFI_BAND_MODE_2G_ONLY) != ESP_OK) {
-        return Status::Error;
-    }
-#else
-    if (config.prefer5g) {
-        return Status::Unsupported;
-    }
-#endif
-
     wifi_config_t wifi_config = {};
     copy_string(wifi_config.ap.ssid, sizeof(wifi_config.ap.ssid), config.ssid);
     copy_string(wifi_config.ap.password, sizeof(wifi_config.ap.password), config.password);
@@ -316,6 +313,20 @@ Status WifiService::startAp(const WifiApConfig &config)
     if (esp_wifi_start() != ESP_OK) {
         return Status::Error;
     }
+
+    (void)esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW20);
+    (void)esp_wifi_set_max_tx_power(kWifiStaTxPowerQuarterDbm);
+
+#if defined(CONFIG_SOC_WIFI_SUPPORT_5G) && CONFIG_SOC_WIFI_SUPPORT_5G
+    const esp_err_t band_err = esp_wifi_set_band_mode(config.prefer5g ? WIFI_BAND_MODE_5G_ONLY : WIFI_BAND_MODE_2G_ONLY);
+    if (band_err != ESP_OK) {
+        ESP_LOGW("ClightWiFi", "AP set band mode failed err=%s", esp_err_to_name(band_err));
+    }
+#else
+    if (config.prefer5g) {
+        return Status::Unsupported;
+    }
+#endif
 
     s_wifi_started = true;
     s_status.started = true;

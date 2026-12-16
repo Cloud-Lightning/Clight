@@ -26,7 +26,11 @@ constexpr std::uint8_t kCmdPowerControl5 = 0xC4U;
 constexpr std::uint8_t kCmdVcomControl1 = 0xC5U;
 constexpr std::uint8_t kCmdPositiveGamma = 0xE0U;
 constexpr std::uint8_t kCmdNegativeGamma = 0xE1U;
-constexpr std::size_t kMaxBitmapChunkBytes = 1024U;
+#ifndef CLIGHT_ST7735_CHUNK_BYTES
+#define CLIGHT_ST7735_CHUNK_BYTES 16384U
+#endif
+constexpr std::size_t kMaxBitmapChunkBytes = CLIGHT_ST7735_CHUNK_BYTES;
+static_assert(kMaxBitmapChunkBytes > 0 && kMaxBitmapChunkBytes % 2 == 0);
 
 } // namespace
 
@@ -74,23 +78,25 @@ Status St7735::init()
     }
     chipSelect_.write(true);
     dataCommand_.write(true);
+    delayMs(50U);
 
     if (reset_ != nullptr) {
         status = reset_->initOutput();
         if (status != Status::Ok) {
             return status;
         }
+        reset_->write(true);
+        delayMs(10U);
         reset_->write(false);
-        delayMs(20U);
+        delayMs(50U);
         reset_->write(true);
         delayMs(120U);
-    } else {
-        status = writeCommand(kCmdSwReset);
-        if (status != Status::Ok) {
-            return status;
-        }
-        delayMs(150U);
     }
+    status = writeCommand(kCmdSwReset);
+    if (status != Status::Ok) {
+        return status;
+    }
+    delayMs(120U);
 
     if (backlight_ != nullptr) {
         status = backlight_->initOutput();
@@ -106,7 +112,7 @@ Status St7735::init()
     }
     delayMs(120U);
 
-    const std::array<std::uint8_t, 3> framerate = {0x01U, 0x2CU, 0x2DU};
+    const std::array<std::uint8_t, 3> framerate = {0x01U, 0x0AU, 0x0AU};
     status = writeCommand(kCmdFrameRateNormal);
     if (status != Status::Ok || writeData(ByteView(framerate.data(), framerate.size())) != Status::Ok) {
         return Status::Error;
@@ -123,7 +129,7 @@ Status St7735::init()
         }
     }
     status = writeCommand(kCmdDisplayInversionControl);
-    if (status != Status::Ok || writeDataByte(0x07U) != Status::Ok) {
+    if (status != Status::Ok || writeDataByte(0x00U) != Status::Ok) {
         return Status::Error;
     }
     {
@@ -194,12 +200,31 @@ Status St7735::init()
             return Status::Error;
         }
     }
+    {
+        const std::array<std::uint8_t, 4> fullCols = {0x00U, 0x00U, 0x00U, 161U};
+        const std::array<std::uint8_t, 4> fullRows = {0x00U, 0x00U, 0x00U, 161U};
+        if (writeCommand(kCmdColumnAddressSet) == Status::Ok &&
+            writeData(ByteView(fullCols.data(), fullCols.size())) == Status::Ok &&
+            writeCommand(kCmdRowAddressSet) == Status::Ok &&
+            writeData(ByteView(fullRows.data(), fullRows.size())) == Status::Ok &&
+            writeCommand(kCmdMemoryWrite) == Status::Ok) {
+            std::array<std::uint8_t, 2048> zeros{};
+            std::uint32_t rem = 162U * 162U;
+            while (rem > 0U) {
+                const std::uint32_t px = (rem > 1024U) ? 1024U : rem;
+                if (writeData(ByteView(zeros.data(), px * 2U)) != Status::Ok) {
+                    break;
+                }
+                rem -= px;
+            }
+        }
+    }
     status = writeCommand(kCmdDisplayOn);
     if (status != Status::Ok) {
         return status;
     }
-    delayMs(100U);
-    return clear();
+    delayMs(20U);
+    return Status::Ok;
 }
 
 Status St7735::clear()

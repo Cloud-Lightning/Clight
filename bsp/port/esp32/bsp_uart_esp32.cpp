@@ -176,12 +176,20 @@ int32_t bsp_uart_init(bsp_uart_instance_t uart,
     return BSP_OK;
 }
 
+static bool ensure_uart_ready(bsp_uart_instance_t uart)
+{
+    // Lazy setup must not replace a baud rate selected by the application.
+    return s_uart_map[uart].initialized ||
+           bsp_uart_init(uart, 0U, BSP_UART_PARITY_NONE, BSP_UART_STOP_BITS_1,
+                         BSP_UART_WORD_LENGTH_8, BSP_TRANSFER_MODE_AUTO, 0U) == BSP_OK;
+}
+
 int32_t bsp_uart_send(bsp_uart_instance_t uart, uint8_t *data, uint16_t len, uint32_t timeout)
 {
     if ((uart >= BSP_UART_MAX) || (data == nullptr) || (len == 0U)) {
         return BSP_ERROR_PARAM;
     }
-    if (bsp_uart_init(uart, 0U, BSP_UART_PARITY_NONE, BSP_UART_STOP_BITS_1, BSP_UART_WORD_LENGTH_8, BSP_TRANSFER_MODE_AUTO, 0U) != BSP_OK) {
+    if (!ensure_uart_ready(uart)) {
         return BSP_ERROR;
     }
 
@@ -200,7 +208,7 @@ int32_t bsp_uart_receive(bsp_uart_instance_t uart, uint8_t *rx_buf, uint16_t max
     if ((uart >= BSP_UART_MAX) || (rx_buf == nullptr) || (max_len == 0U) || (received == nullptr)) {
         return BSP_ERROR_PARAM;
     }
-    if (bsp_uart_init(uart, 0U, BSP_UART_PARITY_NONE, BSP_UART_STOP_BITS_1, BSP_UART_WORD_LENGTH_8, BSP_TRANSFER_MODE_AUTO, 0U) != BSP_OK) {
+    if (!ensure_uart_ready(uart)) {
         return BSP_ERROR;
     }
 
@@ -225,7 +233,7 @@ int32_t bsp_uart_send_async(bsp_uart_instance_t uart, const uint8_t *data, uint1
     if ((uart >= BSP_UART_MAX) || (data == nullptr) || (len == 0U)) {
         return BSP_ERROR_PARAM;
     }
-    if (bsp_uart_init(uart, 0U, BSP_UART_PARITY_NONE, BSP_UART_STOP_BITS_1, BSP_UART_WORD_LENGTH_8, BSP_TRANSFER_MODE_AUTO, 0U) != BSP_OK) {
+    if (!ensure_uart_ready(uart)) {
         return BSP_ERROR;
     }
 
@@ -245,7 +253,7 @@ int32_t bsp_uart_receive_it(bsp_uart_instance_t uart, uint8_t *rx_buf, uint16_t 
     if ((uart >= BSP_UART_MAX) || (rx_buf == nullptr) || (max_len == 0U)) {
         return BSP_ERROR_PARAM;
     }
-    if (bsp_uart_init(uart, 0U, BSP_UART_PARITY_NONE, BSP_UART_STOP_BITS_1, BSP_UART_WORD_LENGTH_8, BSP_TRANSFER_MODE_AUTO, 0U) != BSP_OK) {
+    if (!ensure_uart_ready(uart)) {
         return BSP_ERROR;
     }
 

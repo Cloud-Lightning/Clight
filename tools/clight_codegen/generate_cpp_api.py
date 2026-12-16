@@ -1747,7 +1747,9 @@ GENERIC_CAN_SPEC = {
     }""",
         """    static inline Status fromRaw(const bsp_can_frame_t &frame, CanFrame &publicFrame)
     {
-        const auto bytes = canDlcToPayloadSize(frame.dlc);
+        const std::uint8_t bytes = (frame.dlc <= publicFrame.data.size())
+            ? ((canDlcToPayloadSize(frame.dlc) > frame.dlc) ? canDlcToPayloadSize(frame.dlc) : frame.dlc)
+            : static_cast<std::uint8_t>(publicFrame.data.size() + 1U);
         if (bytes > publicFrame.data.size()) {
             return Status::Param;
         }

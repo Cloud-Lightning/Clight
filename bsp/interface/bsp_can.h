@@ -59,6 +59,22 @@ typedef struct {
     uint8_t rx_queue_len;
 } bsp_can_config_t;
 
+typedef enum {
+    BSP_CAN_BUS_ACTIVE = 0,
+    BSP_CAN_BUS_WARNING = 1,
+    BSP_CAN_BUS_PASSIVE = 2,
+    BSP_CAN_BUS_OFF = 3,
+} bsp_can_bus_state_t;
+
+typedef struct {
+    uint32_t tx_enqueued;
+    uint32_t tx_hw_done;
+    uint32_t tx_hw_errors;
+    uint32_t bus_errors;
+    uint32_t rx_overruns;
+    bsp_can_bus_state_t bus_state;
+} bsp_can_stats_t;
+
 int32_t bsp_can_get_default_config(bsp_can_instance_t can_instance, bsp_can_config_t *config, bool enable_can_fd);
 int32_t bsp_can_init(bsp_can_instance_t can_instance, bool internal_loopback);
 int32_t bsp_can_init_ex(bsp_can_instance_t can_instance, const bsp_can_config_t *config);
@@ -66,6 +82,8 @@ int32_t bsp_can_deinit(bsp_can_instance_t can_instance);
 int32_t bsp_can_transmit(bsp_can_instance_t can_instance, const bsp_can_frame_t *frame, uint32_t timeout_ms);
 int32_t bsp_can_receive(bsp_can_instance_t can_instance, bsp_can_frame_t *frame, uint32_t timeout_ms);
 uint32_t bsp_can_get_features(bsp_can_instance_t can_instance);
+int32_t bsp_can_get_stats(bsp_can_instance_t can_instance, bsp_can_stats_t *stats);
+int32_t bsp_can_recover(bsp_can_instance_t can_instance);
 
 #ifdef __cplusplus
 }

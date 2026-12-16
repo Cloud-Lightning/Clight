@@ -1,6 +1,7 @@
 #include "bsp_can.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 
 #include "esp_err.h"
@@ -11,6 +12,7 @@
 #include "soc/soc_caps.h"
 
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+#include "esp_heap_caps.h"
 #include "esp_twai.h"
 #include "esp_twai_onchip.h"
 #define CLIGHT_ESP32_NEW_TWAI 1
@@ -26,6 +28,13 @@
 
 namespace {
 
+#if CLIGHT_ESP32_NEW_TWAI
+struct can_tx_slot_t {
+    twai_frame_t message;
+    uint8_t payload[TWAIFD_FRAME_MAX_LEN];
+};
+#endif
+
 struct can_instance_map_t {
     int controller_id;
     int tx_pin;
@@ -36,6 +45,14 @@ struct can_instance_map_t {
 #if CLIGHT_ESP32_NEW_TWAI
     twai_node_handle_t node;
     QueueHandle_t rx_queue;
+    QueueHandle_t free_tx;
+    can_tx_slot_t *tx_slots;
+    std::atomic<uint32_t> tx_enqueued;
+    std::atomic<uint32_t> tx_hw_done;
+    std::atomic<uint32_t> tx_hw_errors;
+    std::atomic<uint32_t> bus_errors;
+    std::atomic<uint32_t> rx_overruns;
+    std::atomic<uint8_t> bus_state;
 #endif
 };
 
@@ -44,7 +61,7 @@ struct can_instance_map_t {
       CLIGHT_NEW_TWAI_MAP_FIELDS },
 
 #if CLIGHT_ESP32_NEW_TWAI
-#define CLIGHT_NEW_TWAI_MAP_FIELDS , nullptr, nullptr
+#define CLIGHT_NEW_TWAI_MAP_FIELDS , nullptr, nullptr, nullptr, nullptr, {0}, {0}, {0}, {0}, {0}, {0}
 #else
 #define CLIGHT_NEW_TWAI_MAP_FIELDS
 #endif
@@ -80,6 +97,55 @@ int32_t esp_to_bsp(esp_err_t err)
 }
 
 #if CLIGHT_ESP32_NEW_TWAI && SOC_TWAI_SUPPORTED
+uint8_t map_twai_bus_state(twai_error_state_t state)
+{
+    switch (state) {
+    case TWAI_ERROR_ACTIVE:
+        return static_cast<uint8_t>(BSP_CAN_BUS_ACTIVE);
+    case TWAI_ERROR_WARNING:
+        return static_cast<uint8_t>(BSP_CAN_BUS_WARNING);
+    case TWAI_ERROR_PASSIVE:
+        return static_cast<uint8_t>(BSP_CAN_BUS_PASSIVE);
+    case TWAI_ERROR_BUS_OFF:
+        return static_cast<uint8_t>(BSP_CAN_BUS_OFF);
+    default:
+        return static_cast<uint8_t>(BSP_CAN_BUS_ACTIVE);
+    }
+}
+
+bool IRAM_ATTR on_twai_tx_done(twai_node_handle_t, const twai_tx_done_event_data_t *event, void *user_ctx)
+{
+    auto *map = static_cast<can_instance_map_t *>(user_ctx);
+    if (event != nullptr) {
+        if (event->is_tx_success) {
+            map->tx_hw_done.fetch_add(1U, std::memory_order_relaxed);
+        } else {
+            map->tx_hw_errors.fetch_add(1U, std::memory_order_relaxed);
+        }
+    }
+    BaseType_t woken = pdFALSE;
+    xQueueSendFromISR(map->free_tx, &event->done_tx_frame, &woken);
+    return woken == pdTRUE;
+}
+
+bool IRAM_ATTR on_twai_state_change(twai_node_handle_t, const twai_state_change_event_data_t *event, void *user_ctx)
+{
+    auto *map = static_cast<can_instance_map_t *>(user_ctx);
+    if ((map != nullptr) && (event != nullptr)) {
+        map->bus_state.store(map_twai_bus_state(event->new_sta), std::memory_order_relaxed);
+    }
+    return false;
+}
+
+bool IRAM_ATTR on_twai_error(twai_node_handle_t, const twai_error_event_data_t *, void *user_ctx)
+{
+    auto *map = static_cast<can_instance_map_t *>(user_ctx);
+    if (map != nullptr) {
+        map->bus_errors.fetch_add(1U, std::memory_order_relaxed);
+    }
+    return false;
+}
+
 bool IRAM_ATTR on_twai_rx_done(twai_node_handle_t handle, const twai_rx_done_event_data_t *event, void *user_ctx)
 {
     (void) event;
@@ -108,7 +174,9 @@ bool IRAM_ATTR on_twai_rx_done(twai_node_handle_t handle, const twai_rx_done_eve
     }
 
     BaseType_t higher_priority_task_woken = pdFALSE;
-    (void) xQueueSendFromISR(map->rx_queue, &out, &higher_priority_task_woken);
+    if (xQueueSendFromISR(map->rx_queue, &out, &higher_priority_task_woken) != pdTRUE) {
+        map->rx_overruns.fetch_add(1U, std::memory_order_relaxed);
+    }
     return higher_priority_task_woken == pdTRUE;
 }
 #endif
@@ -189,7 +257,10 @@ extern "C" int32_t bsp_can_init_ex(bsp_can_instance_t can_instance, const bsp_ca
         return BSP_ERROR_UNSUPPORTED;
     }
     if (map.started || map.installed || (map.node != nullptr)) {
-        (void) bsp_can_deinit(can_instance);
+        const auto result = bsp_can_deinit(can_instance);
+        if (result != BSP_OK) {
+            return result;
+        }
     }
 
     map.rx_queue = xQueueCreate(config->rx_queue_len > 0U ? config->rx_queue_len : 1U, sizeof(bsp_can_frame_t));
@@ -221,15 +292,30 @@ extern "C" int32_t bsp_can_init_ex(bsp_can_instance_t can_instance, const bsp_ca
     }
     map.installed = true;
 
+    // The driver retains both pointers, including when the hardware is busy.
+    // Reserve one in-flight frame in addition to the configured software queue.
+    const size_t count = static_cast<size_t>(config->tx_queue_len) + 1U;
+    map.free_tx = xQueueCreate(count, sizeof(twai_frame_t *));
+    map.tx_slots = static_cast<can_tx_slot_t *>(heap_caps_calloc(
+        count, sizeof(can_tx_slot_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    if (!map.free_tx || !map.tx_slots) {
+        (void) bsp_can_deinit(can_instance);
+        return BSP_ERROR;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        auto *message = &map.tx_slots[i].message;
+        message->buffer = map.tx_slots[i].payload;
+        xQueueSend(map.free_tx, &message, 0);
+    }
     twai_event_callbacks_t callbacks{};
     callbacks.on_rx_done = on_twai_rx_done;
+    callbacks.on_tx_done = on_twai_tx_done;
+    callbacks.on_state_change = on_twai_state_change;
+    callbacks.on_error = on_twai_error;
+    map.bus_state.store(static_cast<uint8_t>(BSP_CAN_BUS_ACTIVE), std::memory_order_relaxed);
     err = twai_node_register_event_callbacks(map.node, &callbacks, &map);
     if (err != ESP_OK) {
-        (void) twai_node_delete(map.node);
-        map.node = nullptr;
-        vQueueDelete(map.rx_queue);
-        map.rx_queue = nullptr;
-        map.installed = false;
+        (void) bsp_can_deinit(can_instance);
         return esp_to_bsp(err);
     }
 
@@ -241,11 +327,7 @@ extern "C" int32_t bsp_can_init_ex(bsp_can_instance_t can_instance, const bsp_ca
     std_filter.no_fd = false;
     err = twai_node_config_mask_filter(map.node, 0, &std_filter);
     if (err != ESP_OK) {
-        (void) twai_node_delete(map.node);
-        map.node = nullptr;
-        vQueueDelete(map.rx_queue);
-        map.rx_queue = nullptr;
-        map.installed = false;
+        (void) bsp_can_deinit(can_instance);
         return esp_to_bsp(err);
     }
 
@@ -258,22 +340,14 @@ extern "C" int32_t bsp_can_init_ex(bsp_can_instance_t can_instance, const bsp_ca
     ext_filter.no_fd = false;
     err = twai_node_config_mask_filter(map.node, 1, &ext_filter);
     if (err != ESP_OK) {
-        (void) twai_node_delete(map.node);
-        map.node = nullptr;
-        vQueueDelete(map.rx_queue);
-        map.rx_queue = nullptr;
-        map.installed = false;
+        (void) bsp_can_deinit(can_instance);
         return esp_to_bsp(err);
     }
 #endif
 
     err = twai_node_enable(map.node);
     if ((err != ESP_OK) && (err != ESP_ERR_INVALID_STATE)) {
-        (void) twai_node_delete(map.node);
-        map.node = nullptr;
-        vQueueDelete(map.rx_queue);
-        map.rx_queue = nullptr;
-        map.installed = false;
+        (void) bsp_can_deinit(can_instance);
         return esp_to_bsp(err);
     }
     map.started = true;
@@ -330,7 +404,7 @@ extern "C" int32_t bsp_can_deinit(bsp_can_instance_t can_instance)
     }
     if (map.node != nullptr) {
         const esp_err_t delete_status = twai_node_delete(map.node);
-        if ((delete_status != ESP_OK) && (delete_status != ESP_ERR_INVALID_STATE)) {
+        if (delete_status != ESP_OK) {
             return esp_to_bsp(delete_status);
         }
         map.node = nullptr;
@@ -340,6 +414,12 @@ extern "C" int32_t bsp_can_deinit(bsp_can_instance_t can_instance)
         vQueueDelete(map.rx_queue);
         map.rx_queue = nullptr;
     }
+    if (map.free_tx != nullptr) {
+        vQueueDelete(map.free_tx);
+        map.free_tx = nullptr;
+    }
+    heap_caps_free(map.tx_slots);
+    map.tx_slots = nullptr;
     return BSP_OK;
 #else
     if (map.started) {
@@ -380,6 +460,9 @@ extern "C" int32_t bsp_can_transmit(bsp_can_instance_t can_instance, const bsp_c
     if (!map.started || (map.node == nullptr)) {
         return BSP_ERROR_BUSY;
     }
+    if (map.bus_state.load(std::memory_order_relaxed) == static_cast<uint8_t>(BSP_CAN_BUS_OFF)) {
+        return BSP_ERROR_BUSY;
+    }
     if (frame->fd_frame && ((map.features & BSP_CAN_FEATURE_CAN_FD) == 0U)) {
         return BSP_ERROR_UNSUPPORTED;
     }
@@ -387,16 +470,31 @@ extern "C" int32_t bsp_can_transmit(bsp_can_instance_t can_instance, const bsp_c
         return BSP_ERROR_UNSUPPORTED;
     }
 
-    twai_frame_t message{};
+    twai_frame_t *slot = nullptr;
+    const TickType_t wait = timeout_ms == UINT32_MAX ? portMAX_DELAY : pdMS_TO_TICKS(timeout_ms);
+    if (xQueueReceive(map.free_tx, &slot, wait) != pdTRUE) {
+        return BSP_ERROR_TIMEOUT;
+    }
+    auto &message = *slot;
+    message.header = {};
     message.header.id = frame->id;
     message.header.dlc = frame->fd_frame ? twaifd_len2dlc(frame->dlc) : frame->dlc;
     message.header.ide = frame->extended_id ? 1U : 0U;
     message.header.rtr = frame->remote_frame ? 1U : 0U;
     message.header.fdf = frame->fd_frame ? 1U : 0U;
     message.header.brs = frame->bitrate_switch ? 1U : 0U;
-    message.buffer = const_cast<uint8_t *>(frame->data);
-    message.buffer_len = frame->remote_frame ? 0U : frame->dlc;
-    return esp_to_bsp(twai_node_transmit(map.node, &message, static_cast<int>(timeout_ms)));
+    message.buffer_len = frame->remote_frame ? 0U : twaifd_dlc2len(message.header.dlc);
+    if (message.buffer_len) {
+        std::memcpy(message.buffer, frame->data, frame->dlc);
+        std::memset(message.buffer + frame->dlc, 0, message.buffer_len - frame->dlc);
+    }
+    const esp_err_t result = twai_node_transmit(map.node, slot, 0);
+    if (result == ESP_OK) {
+        map.tx_enqueued.fetch_add(1U, std::memory_order_relaxed);
+    } else {
+        xQueueSend(map.free_tx, &slot, 0);
+    }
+    return esp_to_bsp(result);
 #else
     if (frame->fd_frame || frame->bitrate_switch || (frame->dlc > TWAI_FRAME_MAX_LEN)) {
         return BSP_ERROR_UNSUPPORTED;
@@ -458,4 +556,40 @@ extern "C" uint32_t bsp_can_get_features(bsp_can_instance_t can_instance)
         return 0U;
     }
     return s_can_map[can_instance].features;
+}
+
+extern "C" int32_t bsp_can_get_stats(bsp_can_instance_t can_instance, bsp_can_stats_t *stats)
+{
+    if (!valid_instance(can_instance) || (stats == nullptr)) {
+        return BSP_ERROR_PARAM;
+    }
+    *stats = {};
+#if SOC_TWAI_SUPPORTED && CLIGHT_ESP32_NEW_TWAI
+    const auto &map = s_can_map[can_instance];
+    stats->tx_enqueued = map.tx_enqueued.load(std::memory_order_relaxed);
+    stats->tx_hw_done = map.tx_hw_done.load(std::memory_order_relaxed);
+    stats->tx_hw_errors = map.tx_hw_errors.load(std::memory_order_relaxed);
+    stats->bus_errors = map.bus_errors.load(std::memory_order_relaxed);
+    stats->rx_overruns = map.rx_overruns.load(std::memory_order_relaxed);
+    stats->bus_state = static_cast<bsp_can_bus_state_t>(map.bus_state.load(std::memory_order_relaxed));
+    return BSP_OK;
+#else
+    return BSP_ERROR_UNSUPPORTED;
+#endif
+}
+
+extern "C" int32_t bsp_can_recover(bsp_can_instance_t can_instance)
+{
+    if (!valid_instance(can_instance)) {
+        return BSP_ERROR_PARAM;
+    }
+#if SOC_TWAI_SUPPORTED && CLIGHT_ESP32_NEW_TWAI
+    auto &map = s_can_map[can_instance];
+    if (!map.started || (map.node == nullptr)) {
+        return BSP_ERROR_BUSY;
+    }
+    return esp_to_bsp(twai_node_recover(map.node));
+#else
+    return BSP_ERROR_UNSUPPORTED;
+#endif
 }

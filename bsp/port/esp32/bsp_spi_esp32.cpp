@@ -3,7 +3,7 @@
 #include "driver/spi_master.h"
 
 #ifndef BSP_SPI_MAIN_MAX_TRANSFER_SIZE
-#define BSP_SPI_MAIN_MAX_TRANSFER_SIZE 4096U
+#define BSP_SPI_MAIN_MAX_TRANSFER_SIZE 16384U
 #endif
 
 typedef struct {
