@@ -227,7 +227,11 @@ extern "C" int32_t bsp_can_get_default_config(bsp_can_instance_t can_instance, b
     config->internal_loopback = false;
     config->listen_only = false;
     config->tx_queue_len = 16U;
-    config->rx_queue_len = 16U;
+    config->rx_queue_len = 64U;
+    config->filter_enabled = false;
+    config->filter_ext = false;
+    config->filter_start = 0U;
+    config->filter_end = 0x7FFU;
     return BSP_OK;
 }
 
@@ -319,31 +323,72 @@ extern "C" int32_t bsp_can_init_ex(bsp_can_instance_t can_instance, const bsp_ca
         return esp_to_bsp(err);
     }
 
-    twai_mask_filter_config_t std_filter{};
-    std_filter.id = 0U;
-    std_filter.mask = 0U;
-    std_filter.is_ext = false;
-    std_filter.no_classic = false;
-    std_filter.no_fd = false;
-    err = twai_node_config_mask_filter(map.node, 0, &std_filter);
-    if (err != ESP_OK) {
+    if (config->filter_enabled) {
+#if SOC_TWAI_RANGE_FILTER_NUM > 0
+        twai_mask_filter_config_t close_mask{};
+        close_mask.id = UINT32_MAX;
+        close_mask.mask = UINT32_MAX;
+        for (uint8_t fid = 0U; fid < SOC_TWAI_MASK_FILTER_NUM; ++fid) {
+            (void) twai_node_config_mask_filter(map.node, fid, &close_mask);
+        }
+        twai_range_filter_config_t range_filter{};
+        const uint32_t max_id = config->filter_ext ? 0x1FFFFFFFU : 0x7FFU;
+        uint32_t lo = (config->filter_start <= max_id) ? config->filter_start : max_id;
+        uint32_t hi = (config->filter_end <= max_id) ? config->filter_end : max_id;
+        if (lo > hi) {
+            const uint32_t tmp = lo;
+            lo = hi;
+            hi = tmp;
+        }
+        range_filter.range_low = lo;
+        range_filter.range_high = hi;
+        range_filter.is_ext = config->filter_ext;
+        range_filter.no_classic = false;
+        range_filter.no_fd = false;
+        err = twai_node_config_range_filter(map.node, 0, &range_filter);
+        if (err != ESP_OK) {
+            (void) bsp_can_deinit(can_instance);
+            return esp_to_bsp(err);
+        }
+#else
         (void) bsp_can_deinit(can_instance);
-        return esp_to_bsp(err);
-    }
+        return BSP_ERROR_UNSUPPORTED;
+#endif
+    } else {
+#if SOC_TWAI_RANGE_FILTER_NUM > 0
+        twai_range_filter_config_t close_range{};
+        close_range.range_low = 1U;
+        close_range.range_high = 0U;
+        close_range.no_classic = true;
+        close_range.no_fd = true;
+        (void) twai_node_config_range_filter(map.node, 0, &close_range);
+#endif
+        twai_mask_filter_config_t std_filter{};
+        std_filter.id = 0U;
+        std_filter.mask = 0U;
+        std_filter.is_ext = false;
+        std_filter.no_classic = false;
+        std_filter.no_fd = false;
+        err = twai_node_config_mask_filter(map.node, 0, &std_filter);
+        if (err != ESP_OK) {
+            (void) bsp_can_deinit(can_instance);
+            return esp_to_bsp(err);
+        }
 
 #if SOC_TWAI_MASK_FILTER_NUM > 1
-    twai_mask_filter_config_t ext_filter{};
-    ext_filter.id = 0U;
-    ext_filter.mask = 0U;
-    ext_filter.is_ext = true;
-    ext_filter.no_classic = false;
-    ext_filter.no_fd = false;
-    err = twai_node_config_mask_filter(map.node, 1, &ext_filter);
-    if (err != ESP_OK) {
-        (void) bsp_can_deinit(can_instance);
-        return esp_to_bsp(err);
-    }
+        twai_mask_filter_config_t ext_filter{};
+        ext_filter.id = 0U;
+        ext_filter.mask = 0U;
+        ext_filter.is_ext = true;
+        ext_filter.no_classic = false;
+        ext_filter.no_fd = false;
+        err = twai_node_config_mask_filter(map.node, 1, &ext_filter);
+        if (err != ESP_OK) {
+            (void) bsp_can_deinit(can_instance);
+            return esp_to_bsp(err);
+        }
 #endif
+    }
 
     err = twai_node_enable(map.node);
     if ((err != ESP_OK) && (err != ESP_ERR_INVALID_STATE)) {

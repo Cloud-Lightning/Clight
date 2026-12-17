@@ -57,6 +57,10 @@ typedef struct {
     bool listen_only;
     uint8_t tx_queue_len;
     uint8_t rx_queue_len;
+    bool filter_enabled;
+    bool filter_ext;
+    uint32_t filter_start;
+    uint32_t filter_end;
 } bsp_can_config_t;
 
 typedef enum {
